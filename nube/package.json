@@ -1,0 +1,9 @@
+{
+  "name": "bitacora-nube",
+  "private": true,
+  "type": "module",
+  "description": "Worker de Cloudflare + D1 para el modo nube de la bitácora. Solo hace falta para desplegar.",
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

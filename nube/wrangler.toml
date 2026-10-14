@@ -1,0 +1,11 @@
+# Plantilla del Worker de la bitácora. `npm run configurar` (en la raíz del repo) la copia a wrangler.local.toml
+# con el database_id de tu cuenta y despliega con esa copia, que no se versiona.
+name = "bitacora"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bitacora"
+database_id = "POR_CONFIGURAR"

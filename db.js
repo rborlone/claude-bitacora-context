@@ -1,8 +1,15 @@
-// Acceso a la base de la bitácora (SQLite + FTS5, incluido en Node >= 22.13).
+// Base local de la bitácora (SQLite + FTS5, incluido en Node >= 22.13).
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { consultaFts } from './consulta.js';
+import { ESQUEMA } from './motor.js';
+import { infoProyecto } from './proyecto.js';
+
+export { consultaFts } from './consulta.js';
+export { raizProyecto, infoProyecto } from './proyecto.js';
 
 export const RUTA_DB = process.env.BITACORA_DB || join(homedir(), '.bitacora', 'bitacora.db');
 
@@ -11,29 +18,16 @@ export function abrir(ruta = RUTA_DB) {
   const db = new DatabaseSync(ruta);
   db.exec(`
     PRAGMA journal_mode = WAL;
-    PRAGMA busy_timeout = 3000;
+    PRAGMA busy_timeout = 5000;
 
-    -- Memorias curadas: hechos, decisiones, tareas, notas, resúmenes, preferencias.
-    CREATE VIRTUAL TABLE IF NOT EXISTS memorias USING fts5(
-      texto, tags,
-      proyecto UNINDEXED, tipo UNINDEXED, creado UNINDEXED,
-      tokenize = 'unicode61 remove_diacritics 2'
-    );
-
-    -- Historial crudo de conversaciones importado de los transcripts.
-    CREATE VIRTUAL TABLE IF NOT EXISTS mensajes USING fts5(
-      texto,
-      rol UNINDEXED, sesion UNINDEXED, proyecto UNINDEXED, ts UNINDEXED,
-      tokenize = 'unicode61 remove_diacritics 2'
-    );
-
-    -- Hasta qué línea se importó cada transcript (importación incremental).
+    -- Hasta qué byte se importó cada transcript (importación incremental).
     CREATE TABLE IF NOT EXISTS importaciones (
       archivo TEXT PRIMARY KEY,
-      lineas  INTEGER NOT NULL
+      lineas  INTEGER NOT NULL DEFAULT 0,
+      bytes   INTEGER
     );
 
-    -- Documentación en markdown (wikis, docs, ADRs), troceada por sección.
+    -- Documentación en markdown (wikis, docs, ADRs), troceada por sección. Siempre local.
     CREATE VIRTUAL TABLE IF NOT EXISTS documentos USING fts5(
       texto, titulo,
       ruta UNINDEXED, fuente UNINDEXED,
@@ -60,84 +54,81 @@ export function abrir(ruta = RUTA_DB) {
       valor TEXT
     );
   `);
+  for (const sql of ESQUEMA) db.exec(sql);
+  migrar(db);
   return db;
 }
 
-// Un proyecto se identifica por la raíz de su repositorio git, para que abrir Claude en una
-// subcarpeta comparta la misma memoria. Fuera de un repo, se usa la carpeta tal cual.
-const cacheRaices = new Map();
-export function raizProyecto(dir) {
-  if (!dir) return '';
-  if (cacheRaices.has(dir)) return cacheRaices.get(dir);
-  let raiz = resolve(dir);
-  for (let d = raiz; ; d = dirname(d)) {
-    if (existsSync(join(d, '.git'))) { raiz = d; break; }
-    if (dirname(d) === d) break;
+// Adaptador de node:sqlite para las operaciones de motor.js.
+export function adaptador(db) {
+  const lee = sql => /^\s*(SELECT|WITH)\b|\bRETURNING\b/i.test(sql);
+  return {
+    async todos(sql, args = []) { return db.prepare(sql).all(...args); },
+    async lote(sentencias) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const r = sentencias.map(({ sql, args = [] }) => {
+          const st = db.prepare(sql);
+          if (lee(sql)) return { filas: st.all(...args) };
+          st.run(...args);
+          return { filas: [] };
+        });
+        db.exec('COMMIT');
+        return r;
+      } catch (e) { db.exec('ROLLBACK'); throw e; }
+    },
+  };
+}
+
+export const hash = (...partes) => createHash('sha1').update(partes.join('\u0000')).digest('hex');
+
+// v0.3 guardaba memorias y mensajes en tablas FTS5 sin clave y con la ruta del proyecto. Se pasan a las tablas nuevas
+// (conservando los ids de las memorias) y la ruta se cambia por la identidad del proyecto. Es idempotente: si una
+// versión antigua del plugin vuelve a crear las tablas viejas, la siguiente apertura las vuelve a migrar.
+function migrar(db) {
+  const existe = t => db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(t);
+  if (!db.prepare('PRAGMA table_info(importaciones)').all().some(c => c.name === 'bytes')) {
+    db.exec('ALTER TABLE importaciones ADD COLUMN bytes INTEGER');
   }
-  cacheRaices.set(dir, raiz);
-  return raiz;
+  if (!existe('memorias') && !existe('mensajes')) return;
+
+  const ids = new Map();
+  const id = p => {
+    if (!ids.has(p)) ids.set(p, p.startsWith('/') ? infoProyecto(p).id : p);
+    return ids.get(p);
+  };
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (existe('memorias')) {
+      const ins = db.prepare(`INSERT INTO memorias_datos (id, clave, proyecto, tipo, creado, tags, texto)
+        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);
+      for (const m of db.prepare('SELECT rowid, * FROM memorias').iterate()) {
+        const libre = !db.prepare('SELECT 1 FROM memorias_datos WHERE id = ?').get(m.rowid);
+        ins.run(libre ? m.rowid : null, hash('memoria', m.proyecto, m.creado, m.texto), id(m.proyecto),
+          m.tipo || 'nota', m.creado || '', m.tags || '', m.texto);
+      }
+      db.exec('DROP TABLE memorias');
+    }
+    if (existe('mensajes')) {
+      const ins = db.prepare(`INSERT INTO mensajes_datos (clave, proyecto, sesion, rol, ts, texto)
+        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);
+      for (const m of db.prepare('SELECT * FROM mensajes').iterate()) {
+        ins.run(hash('mensaje', m.sesion, m.ts, m.rol, m.texto), id(m.proyecto), m.sesion || '', m.rol, m.ts || '', m.texto);
+      }
+      db.exec('DROP TABLE mensajes');
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
-// Palabras vacías: con OR, una coincidencia en "de" o "la" bastaría para traer cualquier documento.
-const VACIAS = new Set((
-  'a al algo con contra cual cuando de del desde donde el ella ellos en entre era es esa ese eso esta este esto fue ' +
-  'ha hay la las le les lo los mas me mi muy no nos o para pero por que se sea ser si sin sobre su sus tambien te tu un una ' +
-  'uno unos y ya yo como hacer hace qué cómo ' +
-  'an and are as at be by for from how in is it of on or that the this to was what when where which with'
-).split(' '));
-
-// Convierte texto libre en una consulta FTS5 segura: cada palabra entre comillas, unidas con OR, sin palabras vacías
-// (salvo que la consulta tenga solo palabras vacías). El ranking BM25 deja arriba lo que coincide con más palabras.
-export function consultaFts(texto) {
-  const palabras = String(texto).match(/[\p{L}\p{N}_]+/gu) || [];
-  const utiles = palabras.filter(p => !VACIAS.has(p.toLowerCase()));
-  return (utiles.length ? utiles : palabras).map(p => `"${p}"`).join(' OR ');
-}
-
-export function guardar(db, { texto, tipo = 'nota', proyecto = '', tags = '' }) {
-  const r = db.prepare(
-    'INSERT INTO memorias (texto, tags, proyecto, tipo, creado) VALUES (?, ?, ?, ?, ?)'
-  ).run(texto, tags, proyecto, tipo, new Date().toISOString());
-  return Number(r.lastInsertRowid);
-}
-
-// Los documentos no se filtran por proyecto: una wiki suele servir a varios repos.
-export function buscar(db, { consulta, proyecto, limite = 10, incluirHistorial = true, incluirDocumentos = true }) {
+// Los documentos no se filtran por proyecto: una wiki suele servir a varios repos. El título pesa más que el cuerpo.
+export function buscarDocumentos(db, { consulta, limite = 10 }) {
   const q = consultaFts(consulta);
-  if (!q) return { memorias: [], mensajes: [], documentos: [] };
-  const filtro = proyecto ? 'AND proyecto = ?' : '';
-  const args = proyecto ? [q, proyecto, limite] : [q, limite];
-
-  const memorias = db.prepare(`
-    SELECT rowid AS id, tipo, proyecto, creado, tags, texto
-    FROM memorias WHERE memorias MATCH ? ${filtro}
-    ORDER BY bm25(memorias) LIMIT ?`).all(...args);
-
-  const mensajes = incluirHistorial ? db.prepare(`
-    SELECT rowid AS id, rol, sesion, proyecto, ts,
-           snippet(mensajes, 0, '«', '»', ' … ', 40) AS fragmento
-    FROM mensajes WHERE mensajes MATCH ? ${filtro}
-    ORDER BY bm25(mensajes) LIMIT ?`).all(...args) : [];
-
-  // El título pesa más que el cuerpo en el ranking.
-  const documentos = incluirDocumentos ? db.prepare(`
+  if (!q) return [];
+  return db.prepare(`
     SELECT x.*, f.nombre FROM (
       SELECT rowid AS id, titulo, ruta, fuente, bm25(documentos, 1.0, 3.0) AS rango,
              snippet(documentos, 0, '«', '»', ' … ', 40) AS fragmento
       FROM documentos WHERE documentos MATCH ? ORDER BY rango LIMIT ?
-    ) x LEFT JOIN fuentes f ON f.ruta = x.fuente ORDER BY x.rango`).all(q, limite) : [];
-
-  return { memorias, mensajes, documentos };
-}
-
-export function recientes(db, { proyecto, limite = 15 }) {
-  const filtro = proyecto ? 'WHERE proyecto = ?' : '';
-  const args = proyecto ? [proyecto, limite] : [limite];
-  return db.prepare(`
-    SELECT rowid AS id, tipo, proyecto, creado, tags, texto
-    FROM memorias ${filtro} ORDER BY creado DESC LIMIT ?`).all(...args);
-}
-
-export function olvidar(db, id) {
-  return Number(db.prepare('DELETE FROM memorias WHERE rowid = ?').run(id).changes);
+    ) x LEFT JOIN fuentes f ON f.ruta = x.fuente ORDER BY x.rango`).all(q, limite);
 }

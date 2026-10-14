@@ -1,6 +1,7 @@
-// Importa transcripts JSONL de Claude Code a la tabla `mensajes`, de forma incremental.
-import { readFileSync } from 'node:fs';
-import { raizProyecto } from './db.js';
+// Importa transcripts JSONL de Claude Code al historial, de forma incremental.
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { hash } from './db.js';
+import { infoProyecto } from './proyecto.js';
 
 const MAX = 4000;
 const corto = (s, n = MAX) => (s.length > n ? s.slice(0, n) + ' …[truncado]' : s);
@@ -31,32 +32,66 @@ export function extraer(o) {
   return null;
 }
 
-// Importa las líneas nuevas de `archivo` desde la última importación. Devuelve cuántos mensajes agregó.
-export function importarTranscript(db, archivo) {
-  let contenido;
-  try { contenido = readFileSync(archivo, 'utf8'); } catch { return 0; }
-  const lineas = contenido.split('\n');
-  // La última línea puede estar a medio escribir: solo se cuentan las terminadas en \n.
-  const completas = lineas.length - 1;
-  const previo = db.prepare('SELECT lineas FROM importaciones WHERE archivo = ?').get(archivo)?.lineas ?? 0;
-  if (completas <= previo) return 0;
-
-  const insertar = db.prepare(
-    'INSERT INTO mensajes (texto, rol, sesion, proyecto, ts) VALUES (?, ?, ?, ?, ?)');
-  let n = 0;
-  db.exec('BEGIN');
+// Lee solo los bytes nuevos desde la última importación (en sesiones largas el transcript pesa varios MB).
+// La última línea puede estar a medio escribir: solo se procesan las terminadas en \n.
+function leerDesde(archivo, desde) {
+  const fd = openSync(archivo, 'r');
   try {
-    for (let i = previo; i < completas; i++) {
-      if (!lineas[i]) continue;
-      let o; try { o = JSON.parse(lineas[i]); } catch { continue; }
-      const m = extraer(o);
-      if (!m || !m.texto.trim()) continue;
-      insertar.run(corto(m.texto), m.rol, o.sessionId || '', raizProyecto(o.cwd), o.timestamp || '');
-      n++;
+    const tam = fstatSync(fd).size;
+    if (tam < desde) desde = 0; // el archivo se reescribió: se relee entero (las claves evitan duplicados)
+    const buf = Buffer.alloc(tam - desde);
+    let leidos = 0;
+    while (leidos < buf.length) {
+      const n = readSync(fd, buf, leidos, buf.length - leidos, desde + leidos);
+      if (!n) break;
+      leidos += n;
     }
-    db.prepare(`INSERT INTO importaciones (archivo, lineas) VALUES (?, ?)
-                ON CONFLICT(archivo) DO UPDATE SET lineas = excluded.lineas`).run(archivo, completas);
-    db.exec('COMMIT');
-  } catch (e) { db.exec('ROLLBACK'); throw e; }
+    const fin = buf.subarray(0, leidos).lastIndexOf(0x0a) + 1;
+    return { desde, buf: buf.subarray(0, fin), fin: desde + fin };
+  } finally { closeSync(fd); }
+}
+
+// v0.3 guardaba el avance en líneas: se convierte a bytes una sola vez.
+function bytesDeLineas(archivo, lineas) {
+  const { buf } = leerDesde(archivo, 0);
+  let pos = 0;
+  for (let i = 0; i < lineas; i++) {
+    const s = buf.indexOf(0x0a, pos);
+    if (s < 0) break;
+    pos = s + 1;
+  }
+  return pos;
+}
+
+// Importa las líneas nuevas de `archivo` al almacén. Devuelve cuántos mensajes agregó.
+export async function importarTranscript(almacen, archivo) {
+  const { db } = almacen;
+  const fila = db.prepare('SELECT lineas, bytes FROM importaciones WHERE archivo = ?').get(archivo);
+  let lectura, previo;
+  try {
+    previo = fila?.bytes ?? (fila?.lineas ? bytesDeLineas(archivo, fila.lineas) : 0);
+    lectura = leerDesde(archivo, previo);
+  } catch { return 0; }
+  if (!lectura.buf.length) return 0;
+
+  const mensajes = [];
+  let pos = 0;
+  for (const linea of lectura.buf.toString('utf8').split('\n')) {
+    const offset = lectura.desde + pos;
+    pos += Buffer.byteLength(linea) + 1;
+    if (!linea) continue;
+    let o; try { o = JSON.parse(linea); } catch { continue; }
+    const m = extraer(o);
+    if (!m || !m.texto.trim()) continue;
+    mensajes.push({
+      clave: o.uuid || hash(archivo, offset), p: infoProyecto(o.cwd),
+      sesion: o.sessionId || '', rol: m.rol, ts: o.timestamp || '', texto: corto(m.texto),
+    });
+  }
+  const n = await almacen.agregarMensajes(mensajes);
+  // Otro proceso pudo avanzar más mientras tanto: el avance no retrocede, salvo que el archivo se haya reescrito.
+  const nuevo = lectura.desde < previo ? 'excluded.bytes' : 'max(coalesce(bytes, 0), excluded.bytes)';
+  db.prepare(`INSERT INTO importaciones (archivo, bytes) VALUES (?, ?)
+              ON CONFLICT(archivo) DO UPDATE SET bytes = ${nuevo}`).run(archivo, lectura.fin);
   return n;
 }

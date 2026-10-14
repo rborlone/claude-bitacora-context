@@ -1,15 +1,24 @@
 #!/usr/bin/env node
 // Servidor MCP mínimo (stdio, JSON-RPC 2.0 por líneas) que expone la bitácora a Claude Code.
 import { createInterface } from 'node:readline';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { abrir, guardar, buscar, recientes, olvidar, raizProyecto } from './db.js';
+import { abrirAlmacen } from './almacen.js';
+import { infoProyecto, proyectoDesdeTexto } from './proyecto.js';
 import { indexarFuente, quitarFuente, listarFuentes, reindexarTodo } from './documentos.js';
 
-const db = abrir();
-const proyectoActual = raizProyecto(process.env.CLAUDE_PROJECT_DIR || process.cwd());
+const VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+const almacen = abrirAlmacen();
+const { db } = almacen;
+const dirActual = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+const proyectoActual = infoProyecto(dirActual);
+// Al arrancar se trae de la nube la lista de proyectos que viven allí; sin conexión se usa la copia local.
+const registroListo = almacen.refrescarRegistro().catch(() => {});
 
 const TIPOS = ['hecho', 'decision', 'tarea', 'nota', 'resumen', 'preferencia'];
-const pProyecto = { type: 'string', description: 'Ruta del proyecto. Por defecto, el proyecto actual. Usa "*" para todos.' };
+const pProyecto = { type: 'string', description: 'Proyecto: una ruta o una identidad como "github.com/usuario/repo". Por defecto, el proyecto actual. Usa "*" para todos.' };
+const avisos = a => (a.length ? `\n\n⚠ ${a.join('\n⚠ ')}` : '');
+const dondeVive = d => (d === 'nube' ? 'en la nube' : 'en local');
 
 const herramientas = [
   {
@@ -26,9 +35,9 @@ const herramientas = [
       },
       required: ['texto'],
     },
-    run: a => {
-      const id = guardar(db, { texto: a.texto, tipo: a.tipo, tags: a.tags, proyecto: resolverProyecto(a.proyecto) ?? '' });
-      return `Memoria #${id} guardada.`;
+    run: async a => {
+      const r = await almacen.guardar({ texto: a.texto, tipo: a.tipo, tags: a.tags, p: resolverProyecto(a.proyecto) ?? { id: '' } });
+      return `Memoria #${r.id} guardada ${dondeVive(r.destino)}.${r.filtrado ? ' Se reemplazaron secretos por [SECRETO:…].' : ''}`;
     },
   },
   {
@@ -47,11 +56,11 @@ const herramientas = [
       },
       required: ['consulta'],
     },
-    run: a => {
+    run: async a => {
       const incluirHistorial = a.incluir_historial ?? true;
       const incluirDocumentos = a.incluir_documentos ?? true;
-      const r = buscar(db, {
-        consulta: a.consulta, proyecto: resolverProyecto(a.proyecto), limite: a.limite ?? 10, incluirHistorial, incluirDocumentos,
+      const r = await almacen.buscar({
+        consulta: a.consulta, p: resolverProyecto(a.proyecto), limite: a.limite ?? 10, incluirHistorial, incluirDocumentos,
       });
       const mem = r.memorias.map(m => `#${m.id} [${m.tipo}] ${m.creado.slice(0, 10)} ${m.tags ? `(${m.tags}) ` : ''}${m.texto}`);
       const msj = r.mensajes.map(m => `${m.ts.slice(0, 16)} ${m.rol} · sesión ${m.sesion.slice(0, 8)} · ${m.proyecto}\n  ${m.fragmento}`);
@@ -61,7 +70,7 @@ const herramientas = [
         const docs = r.documentos.map(d => `${d.titulo} · ${d.nombre ?? d.fuente}\n  ${d.ruta}\n  ${d.fragmento}`);
         salida.push(`\n## Documentos (${docs.length})`, ...(docs.length ? docs : ['—']));
       }
-      return salida.join('\n');
+      return salida.join('\n') + avisos(r.avisos);
     },
   },
   {
@@ -71,15 +80,16 @@ const herramientas = [
       type: 'object',
       properties: { proyecto: pProyecto, limite: { type: 'number', description: 'Por defecto 15.' } },
     },
-    run: a => {
-      const rs = recientes(db, { proyecto: resolverProyecto(a.proyecto), limite: a.limite ?? 15 });
-      return rs.length ? rs.map(m => `#${m.id} [${m.tipo}] ${m.creado.slice(0, 10)} ${m.texto}`).join('\n') : 'Sin memorias.';
+    run: async a => {
+      const r = await almacen.recientes({ p: resolverProyecto(a.proyecto), limite: a.limite ?? 15 });
+      const lista = r.memorias.map(m => `#${m.id} [${m.tipo}] ${m.creado.slice(0, 10)} ${m.texto}`).join('\n');
+      return (lista || 'Sin memorias.') + avisos(r.avisos);
     },
   },
   {
     name: 'bitacora_indexar',
     description: 'Indexa documentación en markdown (una carpeta de wiki, docs, ADRs o un archivo .md) para que bitacora_buscar la encuentre. ' +
-      'La fuente queda registrada y se reindexa sola, de forma incremental, al iniciar cada sesión. ' +
+      'La fuente queda registrada y se reindexa sola, de forma incremental, al iniciar cada sesión. La documentación siempre queda en local. ' +
       'Sin ruta: reindexa todas las fuentes y las lista. Con quitar=true: la quita del índice.',
     inputSchema: {
       type: 'object',
@@ -90,10 +100,11 @@ const herramientas = [
       },
     },
     run: a => {
+      const base = proyectoActual.raiz || dirActual;
       if (a.ruta && a.quitar) {
-        return quitarFuente(db, resolve(proyectoActual, a.ruta)) ? 'Fuente quitada del índice.' : 'Esa fuente no estaba registrada.';
+        return quitarFuente(db, resolve(base, a.ruta)) ? 'Fuente quitada del índice.' : 'Esa fuente no estaba registrada.';
       }
-      const resultados = a.ruta ? [indexarFuente(db, resolve(proyectoActual, a.ruta), a.nombre)] : reindexarTodo(db);
+      const resultados = a.ruta ? [indexarFuente(db, resolve(base, a.ruta), a.nombre)] : reindexarTodo(db);
       const cambios = resultados.map(r => r.error
         ? `✗ ${r.fuente}: ${r.error}`
         : `✓ ${r.nombre}: ${r.archivos} archivos, ${r.actualizados} indexados (${r.fragmentos} fragmentos), ${r.eliminados} quitados`);
@@ -103,22 +114,57 @@ const herramientas = [
   },
   {
     name: 'bitacora_olvidar',
-    description: 'Borra una memoria por su id, cuando quedó obsoleta o era incorrecta.',
-    inputSchema: { type: 'object', properties: { id: { type: 'number' } }, required: ['id'] },
-    run: a => (olvidar(db, a.id) ? `Memoria #${a.id} borrada.` : `No existe la memoria #${a.id}.`),
+    description: 'Borra una memoria por su id (los de la nube empiezan con "n", p. ej. "n12"), cuando quedó obsoleta o era incorrecta.',
+    inputSchema: { type: 'object', properties: { id: { type: ['string', 'number'] } }, required: ['id'] },
+    run: async a => ((await almacen.olvidar(a.id)) ? `Memoria #${a.id} borrada.` : `No existe la memoria #${a.id}.`),
+  },
+  {
+    name: 'bitacora_modo',
+    description: 'Muestra o cambia dónde vive la bitácora de un proyecto: "local" (solo en esta máquina) o "nube" ' +
+      '(compartida entre las máquinas del usuario), y si se filtran los secretos al guardar. Al cambiar de modo, las memorias ' +
+      'y el historial del proyecto se mueven al nuevo lugar. Sin modo ni filtrar_secretos, solo informa. ' +
+      'Pon filtrar_secretos=false SOLO si el usuario lo pide de forma explícita (p. ej. "sin filtrar secretos").',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        proyecto: { ...pProyecto, description: 'Proyecto: una ruta o una identidad como "github.com/usuario/repo". Por defecto, el actual.' },
+        modo: { type: 'string', enum: ['local', 'nube'] },
+        filtrar_secretos: { type: 'boolean', description: 'Reemplazar secretos por [SECRETO:tipo] al guardar (por defecto true).' },
+      },
+    },
+    run: async a => {
+      const p = resolverProyecto(a.proyecto) ?? proyectoActual;
+      const filtro = f => (f ? 'con filtro de secretos' : 'SIN filtro de secretos');
+      if (a.modo || a.filtrar_secretos !== undefined) {
+        const r = await almacen.cambiarModo(p, { modo: a.modo, filtrar_secretos: a.filtrar_secretos });
+        const lineas = [`${p.id}: ${dondeVive(r.modo)}, ${filtro(r.filtrar)}.`];
+        if (r.antes !== r.modo) lineas.push(`Se movieron ${r.movidos} filas (memorias e historial) de ${r.antes} a ${r.modo}.`);
+        if (r.filtroActivado) lineas.push('Lo ya guardado no cambia; para filtrarlo usa `npm run limpiar-secretos` en el repo del plugin.');
+        return lineas.join('\n');
+      }
+      const aj = almacen.ajustes(p);
+      const lineas = [`${p.id}: ${dondeVive(aj.modo)}, ${filtro(aj.filtrar)} (según ${aj.origen}).`];
+      if (aj.modo === 'nube' && !almacen.nube) lineas.push('⚠ La nube no está configurada en esta máquina: se guarda en local y se sube cuando lo esté.');
+      lineas.push(`Modo por defecto: ${almacen.config.modo}. Historial: ${almacen.config.historial === 'local' ? 'siempre en local' : 'sigue al proyecto'}.`);
+      const enNube = Object.entries(almacen.registro.nube);
+      lineas.push('', `## Proyectos en la nube (${enNube.length})`, ...(enNube.length
+        ? enNube.map(([id, x]) => `- ${id}${x.filtrar_secretos === false ? ' (sin filtro de secretos)' : ''}`)
+        : [almacen.nube ? '—' : 'La nube no está configurada (npm run configurar).']));
+      return lineas.join('\n');
+    },
   },
 ];
 
 // undefined = sin filtro (todos los proyectos).
 function resolverProyecto(p) {
   if (p === '*') return undefined;
-  return p ? raizProyecto(p) : proyectoActual;
+  return p ? proyectoDesdeTexto(p, dirActual) : proyectoActual;
 }
 
 function responder(id, result) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n'); }
 function error(id, code, message) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\n'); }
 
-function atender(msg) {
+async function atender(msg) {
   const { id, method, params = {} } = msg;
   if (id === undefined) return; // notificaciones (p. ej. notifications/initialized): no se responden
   switch (method) {
@@ -126,10 +172,11 @@ function atender(msg) {
       return responder(id, {
         protocolVersion: params.protocolVersion || '2025-06-18',
         capabilities: { tools: {} },
-        serverInfo: { name: 'bitacora', version: '0.3.0' },
+        serverInfo: { name: 'bitacora', version: VERSION },
         instructions: 'Memoria persistente entre sesiones. Busca con bitacora_buscar antes de preguntar al usuario algo ' +
           'que pudo tratarse antes (también busca en la documentación indexada); guarda con bitacora_guardar las decisiones, ' +
-          'hechos y preferencias que valga la pena recordar; indexa con bitacora_indexar la documentación en markdown que se consulte seguido.',
+          'hechos y preferencias que valga la pena recordar; indexa con bitacora_indexar la documentación en markdown que se consulte seguido. ' +
+          'Con bitacora_modo el usuario elige si un proyecto vive en local o en la nube.',
       });
     case 'ping':
       return responder(id, {});
@@ -139,7 +186,8 @@ function atender(msg) {
       const h = herramientas.find(t => t.name === params.name);
       if (!h) return error(id, -32602, `Herramienta desconocida: ${params.name}`);
       try {
-        return responder(id, { content: [{ type: 'text', text: h.run(params.arguments || {}) }] });
+        await registroListo;
+        return responder(id, { content: [{ type: 'text', text: await h.run(params.arguments || {}) }] });
       } catch (e) {
         return responder(id, { content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true });
       }

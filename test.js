@@ -1,51 +1,133 @@
-// Pruebas: base en memoria + servidor MCP real por stdio (con una base temporal).
+// Pruebas: base en memoria, nube simulada (el Worker real sobre un D1 falso hecho con node:sqlite) y servidor MCP real por stdio.
+// Todo usa una carpeta temporal: nunca toca ~/.bitacora.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync, utimesSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync, utimesSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { abrir, guardar, buscar, recientes, olvidar, consultaFts, raizProyecto } from './db.js';
-import { importarTranscript } from './transcript.js';
-import { trocear, tituloDeArchivo, indexarFuente, quitarFuente, listarFuentes } from './documentos.js';
+import { DatabaseSync } from 'node:sqlite';
 
-// --- db ---
-const db = abrir(':memory:');
-const id = guardar(db, { texto: 'Decidimos usar SQLite con FTS5 en vez de MongoDB', tipo: 'decision', proyecto: '/p', tags: 'bd' });
-guardar(db, { texto: 'El índice IX_Contrato está fragmentado', tipo: 'hecho', proyecto: '/otro' });
-assert.equal(buscar(db, { consulta: 'mongodb', proyecto: '/p' }).memorias[0].id, id);
-assert.equal(buscar(db, { consulta: 'indice', proyecto: '/otro' }).memorias.length, 1, 'ignora tildes');
-assert.equal(buscar(db, { consulta: 'indice', proyecto: '/p' }).memorias.length, 0, 'filtra por proyecto');
-assert.equal(buscar(db, { consulta: 'índice' }).memorias.length, 1, 'sin proyecto busca en todos');
+const tmp = mkdtempSync(join(tmpdir(), 'bitacora-'));
+process.env.BITACORA_DB = join(tmp, 'principal.db');
+for (const v of ['BITACORA_CONFIG', 'BITACORA_MODO', 'BITACORA_URL', 'BITACORA_TOKEN', 'BITACORA_HISTORIAL']) delete process.env[v];
+
+const { abrir, adaptador, buscarDocumentos, consultaFts } = await import('./db.js');
+const { operaciones } = await import('./motor.js');
+const { abrirAlmacen } = await import('./almacen.js');
+const { importarTranscript } = await import('./transcript.js');
+const { filtrarSecretos } = await import('./secretos.js');
+const { raizProyecto, infoProyecto, normalizarRemote, proyectoDesdeTexto } = await import('./proyecto.js');
+const { trocear, tituloDeArchivo, indexarFuente, quitarFuente, listarFuentes } = await import('./documentos.js');
+const { clienteNube } = await import('./nube.js');
+const worker = (await import('./nube/worker.js')).default;
+
+// --- consulta FTS ---
 assert.equal(consultaFts('x"b) NEAR *'), '"x" OR "b" OR "NEAR"', 'escapa sintaxis FTS5');
 assert.equal(consultaFts('recuperación de la base de datos'), '"recuperación" OR "base" OR "datos"', 'quita palabras vacías');
 assert.equal(consultaFts('de la'), '"de" OR "la"', 'si solo hay palabras vacías, las usa');
-assert.equal(recientes(db, { proyecto: '/p' }).length, 1);
-assert.equal(olvidar(db, id), 1);
 
-// --- transcript incremental ---
-const tmp = mkdtempSync(join(tmpdir(), 'bitacora-'));
-const t = join(tmp, 's.jsonl');
-const l = o => JSON.stringify({ sessionId: 's1', cwd: '/p', timestamp: '2026-10-04T10:00:00Z', ...o }) + '\n';
-writeFileSync(t, l({ type: 'user', message: { content: 'cómo particionar la tabla Ventas' } }) +
-  l({ type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: 'Por rango de fecha.' },
-    { type: 'tool_use', name: 'Bash', input: { description: 'Listar tablas' } }] } }) +
-  l({ type: 'user', isMeta: true, message: { content: 'meta' } }));
-assert.equal(importarTranscript(db, t), 2);
-assert.equal(importarTranscript(db, t), 0, 'no duplica');
-appendFileSync(t, l({ type: 'user', message: { content: [{ type: 'tool_result', content: 'ruido' }] } }) +
-  l({ type: 'user', message: { content: 'gracias' } }));
-assert.equal(importarTranscript(db, t), 1, 'solo líneas nuevas, sin tool_result');
-const h = buscar(db, { consulta: 'particionar', proyecto: '/p' }).mensajes;
-assert.equal(h.length, 1);
-assert.match(buscar(db, { consulta: 'listar tablas' }).mensajes[0].fragmento, /\[Bash\]/);
+// --- secretos ---
+const s = filtrarSecretos;
+assert.equal(s('usa ghp_' + 'a'.repeat(36) + ' para clonar'), 'usa [SECRETO:github] para clonar');
+assert.equal(s('Server=db;User Id=sa;Password=Sup3rS3creta;'), 'Server=db;User Id=sa;Password=[SECRETO:clave];');
+assert.equal(s('postgres://admin:clave123@host/db'), 'postgres://admin:[SECRETO:url]@host/db');
+assert.equal(s('Authorization: Bearer abcdefghijklmnopqrstuvwxyz123'), 'Authorization: Bearer [SECRETO:bearer]');
+assert.equal(s('key sk-ant-api03-' + 'x'.repeat(30)), 'key [SECRETO:anthropic]');
+assert.equal(s('AKIAABCDEFGHIJKLMNOP'), '[SECRETO:aws]');
+assert.match(s('-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----'), /^\[SECRETO:clave privada\]$/);
+assert.equal(s('token = process.env.TOKEN'), 'token = process.env.TOKEN', 'no toca referencias');
+assert.equal(s('password: ${DB_PASS}'), 'password: ${DB_PASS}');
+assert.equal(s('el índice IX_Contrato está fragmentado'), 'el índice IX_Contrato está fragmentado');
+assert.equal(s(s('api_key=abcdef123456')), 'api_key=[SECRETO:clave]', 'idempotente');
 
-// --- raíz de proyecto: una subcarpeta de un repo git comparte memoria con la raíz ---
+// --- identidad del proyecto ---
+assert.equal(normalizarRemote('git@github.com:rborlone/claude-bitacora-context.git'), 'github.com/rborlone/claude-bitacora-context');
+assert.equal(normalizarRemote('https://GitHub.com/rborlone/x/'), 'github.com/rborlone/x');
+assert.equal(normalizarRemote('ssh://git@github.com:22/rborlone/x.git'), 'github.com/rborlone/x');
+assert.equal(normalizarRemote('https://org@dev.azure.com/org/Proy/_git/Repo'), 'dev.azure.com/org/Proy/_git/Repo');
+assert.equal(normalizarRemote('git@ssh.dev.azure.com:v3/org/Proy/Repo'), 'ssh.dev.azure.com/v3/org/Proy/Repo');
+
 const repo = join(tmp, 'repo');
 mkdirSync(join(repo, '.git'), { recursive: true });
 mkdirSync(join(repo, 'src', 'api'), { recursive: true });
 assert.equal(raizProyecto(join(repo, 'src', 'api')), repo);
-assert.equal(raizProyecto(repo), repo);
+assert.equal(infoProyecto(join(repo, 'src')).id, repo, 'sin remote usa la raíz');
 assert.equal(raizProyecto(join(tmp, 'suelto')), join(tmp, 'suelto'), 'fuera de git usa la carpeta');
+
+const conRemote = join(tmp, 'con-remote');
+mkdirSync(join(conRemote, '.git'), { recursive: true });
+writeFileSync(join(conRemote, '.git', 'config'),
+  '[core]\n\tbare = false\n[remote "upstream"]\n\turl = git@github.com:otro/x.git\n[remote "origin"]\n\turl = git@github.com:yo/app.git\n');
+const arbol = join(tmp, 'worktree');
+mkdirSync(join(conRemote, '.git', 'worktrees', 'w'), { recursive: true });
+writeFileSync(join(conRemote, '.git', 'worktrees', 'w', 'commondir'), '../..\n');
+mkdirSync(arbol);
+writeFileSync(join(arbol, '.git'), `gitdir: ${join(conRemote, '.git', 'worktrees', 'w')}\n`);
+assert.deepEqual(infoProyecto(join(conRemote)), { id: 'github.com/yo/app', raiz: conRemote }, 'prefiere origin');
+assert.equal(infoProyecto(arbol).id, 'github.com/yo/app', 'un worktree comparte la identidad del repo');
+assert.deepEqual(proyectoDesdeTexto('github.com/yo/app'), { id: 'github.com/yo/app', raiz: '' });
+assert.equal(proyectoDesdeTexto(conRemote).id, 'github.com/yo/app');
+
+// --- motor sobre la base local ---
+const db = abrir(':memory:');
+const local = operaciones(adaptador(db));
+const id = await local.guardar({ clave: 'k1', proyecto: '/p', tipo: 'decision', creado: '2026-10-01T00:00:00Z', tags: 'bd', texto: 'Decidimos usar SQLite con FTS5 en vez de MongoDB' });
+assert.equal(await local.guardar({ clave: 'k1', proyecto: '/p', creado: 'x', texto: 'otro' }), id, 'la clave repetida no duplica');
+await local.guardar({ clave: 'k2', proyecto: '/otro', tipo: 'hecho', creado: '2026-10-02T00:00:00Z', texto: 'El índice IX_Contrato está fragmentado' });
+assert.equal((await local.buscar({ consulta: 'mongodb', proyecto: '/p' })).memorias[0].id, id);
+assert.equal((await local.buscar({ consulta: 'indice', proyecto: '/otro' })).memorias.length, 1, 'ignora tildes');
+assert.equal((await local.buscar({ consulta: 'indice', proyecto: '/p' })).memorias.length, 0, 'filtra por proyecto');
+assert.equal((await local.buscar({ consulta: 'índice' })).memorias.length, 1, 'sin proyecto busca en todos');
+assert.equal((await local.recientes({ proyecto: '/p' })).length, 1);
+assert.equal(await local.insertar({ tabla: 'mensajes', filas: [{ clave: 'u1', proyecto: '/p', rol: 'user', texto: 'hola' }, { clave: 'u1', proyecto: '/p', rol: 'user', texto: 'hola' }] }), 1);
+assert.deepEqual((await local.proyectosConDatos()).sort(), ['/otro', '/p']);
+assert.equal((await local.exportar({ tabla: 'memorias', proyecto: '/p' })).length, 1);
+assert.equal(await local.olvidar({ id }), 1);
+assert.equal((await local.buscar({ consulta: 'mongodb' })).memorias.length, 0, 'olvidar también quita del índice');
+assert.equal(await local.borrarProyecto({ proyecto: '/p' }), 1);
+
+// --- migración desde el esquema de v0.3 ---
+const vieja = join(tmp, 'vieja.db');
+const dv = new DatabaseSync(vieja);
+dv.exec(`CREATE VIRTUAL TABLE memorias USING fts5(texto, tags, proyecto UNINDEXED, tipo UNINDEXED, creado UNINDEXED);
+  CREATE VIRTUAL TABLE mensajes USING fts5(texto, rol UNINDEXED, sesion UNINDEXED, proyecto UNINDEXED, ts UNINDEXED);
+  CREATE TABLE importaciones (archivo TEXT PRIMARY KEY, lineas INTEGER NOT NULL);`);
+dv.prepare('INSERT INTO memorias (rowid, texto, tags, proyecto, tipo, creado) VALUES (7, ?, ?, ?, ?, ?)')
+  .run('Los deploys a preprod son los jueves', 'deploy', conRemote, 'hecho', '2026-10-01T00:00:00Z');
+dv.prepare('INSERT INTO mensajes (texto, rol, sesion, proyecto, ts) VALUES (?, ?, ?, ?, ?)').run('cómo migrar', 'user', 's0', '/no/existe', '2026-10-01');
+dv.close();
+const dm = abrir(vieja);
+const lm = operaciones(adaptador(dm));
+assert.equal((await lm.buscar({ consulta: 'preprod', proyecto: 'github.com/yo/app' })).memorias[0].id, 7, 'conserva ids y cambia la ruta por la identidad');
+assert.equal((await lm.buscar({ consulta: 'migrar', proyecto: '/no/existe' })).mensajes.length, 1, 'rutas que ya no existen quedan igual');
+assert.ok(!dm.prepare("SELECT 1 FROM sqlite_master WHERE name = 'memorias'").get(), 'borra las tablas viejas');
+dm.close();
+abrir(vieja).close(); // reabrir no hace nada
+
+// --- transcript incremental ---
+const reg = n => join(tmp, `registro-${n}.json`);
+const soloLocal = abrirAlmacen({ db, config: { modo: 'local', historial: 'nube' }, nube: null, rutaRegistro: reg('local') });
+const t = join(tmp, 's.jsonl');
+let u = 0;
+const l = o => JSON.stringify({ uuid: `u-${++u}`, sessionId: 's1', cwd: repo, timestamp: '2026-10-04T10:00:00Z', ...o }) + '\n';
+writeFileSync(t, l({ type: 'user', message: { content: 'cómo particionar la tabla Ventas' } }) +
+  l({ type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: 'Por rango de fecha.' },
+    { type: 'tool_use', name: 'Bash', input: { description: 'Listar tablas' } }] } }) +
+  l({ type: 'user', isMeta: true, message: { content: 'meta' } }));
+assert.equal(await importarTranscript(soloLocal, t), 2);
+assert.equal(await importarTranscript(soloLocal, t), 0, 'no duplica');
+const ultima = l({ type: 'user', message: { content: 'después de migrar' } });
+appendFileSync(t, l({ type: 'user', message: { content: [{ type: 'tool_result', content: 'ruido' }] } }) +
+  l({ type: 'user', message: { content: 'gracias, la clave es password=Hunter2024!' } }) + ultima.slice(0, 20));
+assert.equal(await importarTranscript(soloLocal, t), 1, 'solo líneas nuevas, sin tool_result ni la línea a medio escribir');
+const pRepo = infoProyecto(repo);
+assert.equal((await soloLocal.buscar({ consulta: 'particionar', p: pRepo })).mensajes.length, 1);
+assert.match((await soloLocal.buscar({ consulta: 'listar tablas' })).mensajes[0].fragmento, /\[Bash\]/);
+assert.equal((await soloLocal.buscar({ consulta: 'Hunter2024' })).mensajes.length, 0, 'filtra secretos del historial');
+db.prepare('UPDATE importaciones SET bytes = NULL, lineas = 4').run(); // avance en líneas, como en v0.3
+appendFileSync(t, ultima.slice(20));
+assert.equal(await importarTranscript(soloLocal, t), 1, 'convierte el avance en líneas a bytes y sigue desde ahí');
 
 // --- documentos: troceo por sección ---
 assert.equal(tituloDeArchivo('/w/Plan-de-Recuperaci%C3%B3n.md'), 'Plan de Recuperación', 'decodifica nombres de wiki de Azure DevOps');
@@ -65,12 +147,13 @@ writeFileSync(join(wiki, '03-Operacional', 'Recuperaci%C3%B3n-de-base-de-datos.m
 writeFileSync(join(wiki, '.attachments', 'oculto.md'), 'no indexar');
 let r = indexarFuente(db, wiki, 'wiki DRP');
 assert.deepEqual([r.archivos, r.actualizados, r.eliminados], [2, 2, 0]);
-const d = buscar(db, { consulta: 'rto objetivo', proyecto: '/cualquiera' }).documentos;
-assert.equal(d.length, 1, 'los documentos no se filtran por proyecto');
+const d = buscarDocumentos(db, { consulta: 'rto objetivo' });
+assert.equal(d.length, 1);
 assert.equal(d[0].titulo, '03 Operacional / Recuperación de base de datos › Tiempos');
 assert.equal(d[0].nombre, 'wiki DRP');
-assert.equal(buscar(db, { consulta: 'oculto' }).documentos.length, 0, 'ignora carpetas ocultas');
-assert.equal(buscar(db, { consulta: 'rto', incluirDocumentos: false }).documentos.length, 0);
+assert.equal(buscarDocumentos(db, { consulta: 'oculto' }).length, 0, 'ignora carpetas ocultas');
+assert.equal((await soloLocal.buscar({ consulta: 'rto', p: { id: '/cualquiera' } })).documentos.length, 1, 'los documentos no se filtran por proyecto');
+assert.equal((await soloLocal.buscar({ consulta: 'rto', incluirDocumentos: false })).documentos.length, 0);
 
 r = indexarFuente(db, wiki);
 assert.equal(r.actualizados, 0, 'sin cambios no reindexa');
@@ -80,21 +163,114 @@ utimesSync(join(wiki, 'Home.md'), new Date(), new Date(Date.now() + 5000));
 rmSync(join(wiki, '03-Operacional'), { recursive: true });
 r = indexarFuente(db, wiki);
 assert.deepEqual([r.actualizados, r.eliminados], [1, 1]);
-assert.equal(buscar(db, { consulta: 'bienvenida' }).documentos.length, 0, 'reemplaza el contenido modificado');
-assert.equal(buscar(db, { consulta: 'escalamiento' }).documentos.length, 1);
-assert.equal(buscar(db, { consulta: 'rto' }).documentos.length, 0, 'quita los archivos borrados');
+assert.equal(buscarDocumentos(db, { consulta: 'bienvenida' }).length, 0, 'reemplaza el contenido modificado');
+assert.equal(buscarDocumentos(db, { consulta: 'escalamiento' }).length, 1);
+assert.equal(buscarDocumentos(db, { consulta: 'rto' }).length, 0, 'quita los archivos borrados');
 assert.equal(listarFuentes(db)[0].archivos, 1);
 assert.equal(quitarFuente(db, wiki), 1);
-assert.equal(buscar(db, { consulta: 'escalamiento' }).documentos.length, 0);
 assert.equal(listarFuentes(db).length, 0);
 
-// --- servidor MCP por stdio ---
-const env = { ...process.env, BITACORA_DB: join(tmp, 'm.db'), CLAUDE_PROJECT_DIR: join(repo, 'src') };
-const srv = spawn(process.execPath, ['--no-warnings', 'server.js'], { env });
+// --- nube: el Worker real sobre un D1 falso, servido por HTTP ---
+function d1Falso(base) {
+  const lee = sql => /^\s*(SELECT|WITH)\b|\bRETURNING\b/i.test(sql);
+  const ejecutar = (sql, args) => {
+    const st = base.prepare(sql);
+    return lee(sql) ? { results: st.all(...args), meta: { changes: 0 } } : { results: [], meta: { changes: Number(st.run(...args).changes) } };
+  };
+  const sentencia = (sql, args = []) => ({ sql, args, bind: (...a) => sentencia(sql, a), all: async () => ejecutar(sql, args) });
+  return {
+    prepare: sql => sentencia(sql),
+    async batch(sts) {
+      base.exec('BEGIN');
+      try { const rs = sts.map(x => ejecutar(x.sql, x.args)); base.exec('COMMIT'); return rs; }
+      catch (e) { base.exec('ROLLBACK'); throw e; }
+    },
+  };
+}
+const TOKEN = 'a'.repeat(64);
+const env = { DB: d1Falso(new DatabaseSync(':memory:')), TOKEN };
+const servidor = createServer(async (req, res) => {
+  let cuerpo = '';
+  for await (const c of req) cuerpo += c;
+  const resp = await worker.fetch(new Request(`http://localhost${req.url}`, {
+    method: req.method, headers: { authorization: req.headers.authorization ?? '', 'content-type': 'application/json' },
+    body: req.method === 'POST' ? cuerpo : undefined,
+  }), env);
+  res.writeHead(resp.status, { 'content-type': 'application/json' });
+  res.end(await resp.text());
+});
+await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
+const URL_NUBE = `http://127.0.0.1:${servidor.address().port}`;
+
+await assert.rejects(clienteNube({ url: URL_NUBE, token: 'malo' }).listarProyectos(), /401/, 'sin el token correcto no entra');
+await assert.rejects(clienteNube({ url: 'http://127.0.0.1:9', token: TOKEN, espera: 1000 }).listarProyectos(), /No se pudo conectar/);
+
+// Dos "máquinas" con su propia base local, compartiendo la nube.
+const configNube = { modo: 'local', historial: 'nube', url: URL_NUBE, token: TOKEN };
+const maquinaA = abrirAlmacen({ db: abrir(':memory:'), config: configNube, rutaRegistro: reg('a') });
+const maquinaB = abrirAlmacen({ db: abrir(':memory:'), config: configNube, rutaRegistro: reg('b') });
+const app = infoProyecto(conRemote);
+
+const g1 = await maquinaA.guardar({ texto: 'El cliente usa Azure SQL; la clave es pwd=Secreta123', tipo: 'hecho', p: app });
+assert.deepEqual([typeof g1.id, g1.destino, g1.filtrado], ['number', 'local', true], 'por defecto, local y con filtro');
+await maquinaA.agregarMensajes([{ clave: 'm1', p: app, sesion: 's', rol: 'user', ts: '2026-10-05', texto: 'revisar el plan de índices' }]);
+
+let cm = await maquinaA.cambiarModo(app, { modo: 'nube' });
+assert.deepEqual([cm.antes, cm.modo, cm.movidos], ['local', 'nube', 2], 'mueve memorias e historial a la nube');
+assert.equal((await maquinaA.buscar({ consulta: 'azure', p: app })).memorias[0].id[0], 'n', 'los ids de la nube llevan "n"');
+assert.equal((await maquinaA.buscar({ consulta: 'azure', p: app })).memorias.length, 1, 'ya no queda copia local');
+assert.equal((await local.buscar({ consulta: 'azure' })).memorias.length, 0);
+assert.match((await maquinaA.buscar({ consulta: 'azure', p: app })).memorias[0].texto, /\[SECRETO:clave\]/);
+
+// La máquina B guardó algo en local antes de enterarse; al refrescar el registro lo sube.
+const gB = await maquinaB.guardar({ texto: 'Pendiente: revisar índices de Ventas', tipo: 'tarea', p: app });
+assert.equal(gB.destino, 'local');
+await maquinaB.refrescarRegistro();
+assert.equal(maquinaB.ajustes(app).modo, 'nube', 'B se entera por la nube');
+assert.equal(await maquinaB.migrarPendientes(), 1);
+assert.equal((await maquinaA.recientes({ p: app })).memorias.length, 2, 'A ve lo que guardó B');
+assert.equal((await maquinaB.buscar({ consulta: 'plan indices', p: app })).mensajes.length, 1, 'B ve el historial de A');
+
+// Sin filtrar secretos, solo cuando se pide.
+cm = await maquinaA.cambiarModo(app, { filtrar_secretos: false });
+assert.deepEqual([cm.modo, cm.filtrar, cm.movidos], ['nube', false, 0]);
+await maquinaB.refrescarRegistro();
+assert.equal((await maquinaB.guardar({ texto: 'token=abcdef123456 de pruebas', p: app })).filtrado, false);
+
+// Búsqueda en todos los proyectos: junta local y nube.
+await maquinaA.guardar({ texto: 'Azure DevOps para el proyecto local', p: { id: '/proyecto-local', raiz: '' } });
+assert.equal((await maquinaA.buscar({ consulta: 'azure' })).memorias.length, 2);
+
+// Sin conexión: la búsqueda avisa y sigue con lo local.
+const sinRed = abrirAlmacen({ db: abrir(':memory:'), config: { ...configNube, url: 'http://127.0.0.1:9' }, rutaRegistro: reg('a') });
+const offline = await sinRed.buscar({ consulta: 'azure', p: app });
+assert.equal(offline.avisos.length, 1);
+await assert.rejects(sinRed.agregarMensajes([{ clave: 'x', p: app, rol: 'user', texto: 'x' }]), /No se pudo conectar/, 'el historial no se pierde: falla y se reintenta');
+
+// .bitacora.json manda sobre el registro.
+writeFileSync(join(conRemote, '.bitacora.json'), '{ "modo": "local" }');
+assert.equal(maquinaA.ajustes(app).modo, 'local');
+await assert.rejects(maquinaA.cambiarModo(app, { modo: 'nube' }), /bitacora\.json/);
+rmSync(join(conRemote, '.bitacora.json'));
+
+// Volver a local: trae todo y lo quita de la nube.
+cm = await maquinaA.cambiarModo(app, { modo: 'local', filtrar_secretos: true });
+assert.deepEqual([cm.modo, cm.movidos, cm.filtroActivado], ['local', 4, true]);
+assert.equal((await maquinaA.recientes({ p: app })).memorias.length, 3);
+assert.equal((await maquinaA.recientes({ p: app })).memorias.every(m => typeof m.id === 'number'), true);
+assert.ok(!(await maquinaA.recientes({ p: app })).memorias.some(m => m.texto.includes('abcdef123456')), 'filtra al volver si se pide');
+assert.deepEqual(await clienteNube(configNube).proyectosConDatos(), [], 'no queda nada en la nube');
+assert.deepEqual(await clienteNube(configNube).listarProyectos(), []);
+
+// --- servidor MCP por stdio, con la nube configurada ---
+const tmpSrv = join(tmp, 'srv');
+mkdirSync(tmpSrv);
+const envSrv = { ...process.env, BITACORA_DB: join(tmpSrv, 'm.db'), CLAUDE_PROJECT_DIR: join(repo, 'src'), BITACORA_URL: URL_NUBE, BITACORA_TOKEN: TOKEN };
+const srv = spawn(process.execPath, ['--no-warnings', 'server.js'], { env: envSrv });
 const pendientes = new Map();
 let buf = '';
-srv.stdout.on('data', d => {
-  buf += d;
+srv.stdout.on('data', x => {
+  buf += x;
   let i;
   while ((i = buf.indexOf('\n')) >= 0) {
     const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
@@ -102,27 +278,33 @@ srv.stdout.on('data', d => {
   }
 });
 let n = 0;
-const rpc = (method, params) => new Promise(r => { const id = ++n; pendientes.set(id, r);
+const rpc = (method, params) => new Promise(ok => { const id = ++n; pendientes.set(id, ok);
   srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
 const llamar = async (name, args) => (await rpc('tools/call', { name, arguments: args })).result.content[0].text;
 
 const ini = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
 assert.equal(ini.result.serverInfo.name, 'bitacora');
 srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-assert.equal((await rpc('tools/list')).result.tools.length, 5);
-assert.match(await llamar('bitacora_guardar', { texto: 'El PO prioriza el módulo de contratos', tipo: 'decision' }), /#1 guardada/);
+assert.equal((await rpc('tools/list')).result.tools.length, 6);
+assert.match(await llamar('bitacora_guardar', { texto: 'El PO prioriza el módulo de contratos', tipo: 'decision' }), /#1 guardada en local/);
 assert.match(await llamar('bitacora_buscar', { consulta: 'contratos' }), /\[decision\].*módulo de contratos/);
 assert.match(await llamar('bitacora_buscar', { consulta: 'contratos', proyecto: '/otro' }), /Memorias \(0\)/);
 assert.match(await llamar('bitacora_recientes', {}), /#1/);
-assert.match(await llamar('bitacora_recientes', { proyecto: join(repo, 'src', 'api') }), /#1/, 'subcarpeta resuelve a la raíz');
-assert.match(await llamar('bitacora_buscar', { consulta: 'contratos', proyecto: '*', incluir_historial: false }), /Memorias \(1\)(?![\s\S]*Historial)/);
+assert.match(await llamar('bitacora_recientes', { proyecto: join(repo, 'src', 'api') }), /#1/, 'subcarpeta resuelve al proyecto');
+assert.match(await llamar('bitacora_modo', {}), /en local, con filtro de secretos \(según por defecto\)[\s\S]*Proyectos en la nube \(0\)/);
+assert.match(await llamar('bitacora_modo', { modo: 'nube', filtrar_secretos: false }), /en la nube, SIN filtro de secretos\.\nSe movieron 1 filas/);
+assert.match(await llamar('bitacora_recientes', {}), /#n\d+ \[decision\]/);
+assert.match(await llamar('bitacora_guardar', { texto: 'password=abc123456' }), /#n\d+ guardada en la nube\.$/);
+const idNube = /#(n\d+)/.exec(await llamar('bitacora_buscar', { consulta: 'abc123456' }))[1];
+assert.match(await llamar('bitacora_olvidar', { id: idNube }), /borrada/);
+assert.match(await llamar('bitacora_modo', { modo: 'local' }), /en local[\s\S]*Se movieron 1 filas/);
 writeFileSync(join(wiki, 'Arquitectura.md'), '# Arquitectura\nLos backends usan Serilog.');
 assert.match(await llamar('bitacora_indexar', { ruta: wiki, nombre: 'wiki' }), /✓ wiki: 2 archivos, 2 indexados[\s\S]*Fuentes registradas \(1\)/);
 assert.match(await llamar('bitacora_buscar', { consulta: 'serilog' }), /## Documentos \(1\)\nArquitectura · wiki/);
-assert.match(await llamar('bitacora_indexar', {}), /✓ wiki: 2 archivos, 0 indexados/);
 assert.match(await llamar('bitacora_indexar', { ruta: join(tmp, 'no-existe') }), /^Error: /);
-assert.match(await llamar('bitacora_indexar', { ruta: wiki, quitar: true }), /quitada/);
 assert.equal((await rpc('tools/call', { name: 'nada' })).error.code, -32602);
+assert.ok(existsSync(join(tmpSrv, 'proyectos.json')), 'el registro queda junto a la base');
 srv.kill();
+servidor.close();
 rmSync(tmp, { recursive: true });
 console.log('✔ todas las pruebas pasaron');
