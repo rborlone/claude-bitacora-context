@@ -8,7 +8,7 @@ import { leerEntrada } from './leer-entrada.js';
 
 try {
   const { cwd = process.cwd() } = leerEntrada();
-  const almacen = abrirAlmacen();
+  const almacen = abrirAlmacen({ opcionesNube: { espera: 7000, reintentos: 0 } });
 
   // Importa en segundo plano los transcripts y la documentación que cambiaron desde la última vez (la primera vez, todo el historial),
   // trae de la nube la lista de proyectos y sube lo que quedó pendiente.

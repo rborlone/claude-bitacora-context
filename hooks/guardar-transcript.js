@@ -7,5 +7,5 @@ import { leerEntrada } from './leer-entrada.js';
 
 try {
   const { transcript_path } = leerEntrada();
-  if (transcript_path) await importarTranscript(abrirAlmacen(), transcript_path);
+  if (transcript_path) await importarTranscript(abrirAlmacen({ opcionesNube: { espera: 7000, reintentos: 0 } }), transcript_path);
 } catch {}

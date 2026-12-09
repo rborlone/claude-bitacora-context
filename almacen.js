@@ -13,13 +13,15 @@ import { leerConfig, leerJson, escribirJson, RUTA_REGISTRO } from './config.js';
 import { operaciones } from './motor.js';
 import { clienteNube } from './nube.js';
 import { filtrarSecretos } from './secretos.js';
+import { existsSync } from 'node:fs';
+import { normalizarIdLegado, rutaDeId } from './proyecto.js';
 
 // Filas por envío a la nube: 20 sentencias, dentro del límite de consultas por invocación de D1 en el plan gratuito.
 const FILAS_POR_ENVIO = 320;
 
-export function abrirAlmacen({ db = abrir(), config = leerConfig(), nube, rutaRegistro = RUTA_REGISTRO } = {}) {
+export function abrirAlmacen({ db = abrir(), config = leerConfig(), nube, rutaRegistro = RUTA_REGISTRO, opcionesNube = {} } = {}) {
   const local = operaciones(adaptador(db));
-  if (nube === undefined) nube = config.url && config.token ? clienteNube(config) : null;
+  if (nube === undefined) nube = config.url && config.token ? clienteNube({ ...config, ...opcionesNube }) : null;
   const registro = { nube: {}, local: {}, ...leerJson(rutaRegistro) };
   const guardarRegistro = () => escribirJson(rutaRegistro, registro);
   const tienda = nombre => (nombre === 'nube' ? nube : local);
@@ -185,19 +187,55 @@ export function abrirAlmacen({ db = abrir(), config = leerConfig(), nube, rutaRe
     return true;
   }
 
-  // Sube lo que quedó en local de proyectos que están en la nube: lo guardado antes de marcarlos en otra máquina,
-  // o mientras esta máquina no tenía la nube configurada.
+  // Sube lo que quedó en local de proyectos que viven en la nube (por el registro o por el modo por defecto): lo guardado
+  // antes de marcarlos en otra máquina, mientras esta máquina no tenía la nube configurada o antes de pasar a modo nube.
   async function migrarPendientes() {
     if (!nube) return 0;
     let n = 0;
     for (const id of await local.proyectosConDatos()) {
-      if (registro.nube[id]) n += await mover('local', 'nube', id, { filtrar: registro.nube[id].filtrar_secretos !== false, tablas: tablasNube });
+      const ruta = rutaDeId(id);
+      const a = ajustes({ id, raiz: ruta && existsSync(ruta) ? ruta : '' });
+      if (a.modo !== 'nube') continue;
+      if (id && !registro.nube[id]) {
+        await nube.marcarProyecto({ id, filtrar_secretos: a.filtrar });
+        registro.nube[id] = { filtrar_secretos: a.filtrar };
+        delete registro.local[id];
+        guardarRegistro();
+      }
+      n += await mover('local', 'nube', id, { filtrar: a.filtrar, tablas: tablasNube });
     }
     return n;
   }
 
+  // Pasa las identidades de versiones anteriores (/Users/u/x, /home/u/x) a ~/x en la base local, en la nube y en el
+  // registro, para que el mismo proyecto coincida en todas las máquinas. Devuelve [{ desde, hacia, filas }].
+  async function normalizarIdentidades() {
+    const cambios = [];
+    const renombrar = async (nombre, ids) => {
+      for (const desde of new Set(ids)) {
+        const hacia = normalizarIdLegado(desde);
+        if (hacia !== desde) cambios.push({ donde: nombre, desde, hacia, filas: await tienda(nombre).renombrarProyecto({ desde, hacia }) });
+      }
+    };
+    await renombrar('local', await local.proyectosConDatos());
+    if (nube) await renombrar('nube', [...await nube.proyectosConDatos(), ...(await nube.listarProyectos()).map(x => x.id)]);
+    let tocado = false;
+    for (const lado of ['nube', 'local']) {
+      for (const desde of Object.keys(registro[lado])) {
+        const hacia = normalizarIdLegado(desde);
+        if (hacia === desde) continue;
+        const f = registro[lado][desde].filtrar_secretos !== false && registro[lado][hacia]?.filtrar_secretos !== false;
+        registro[lado][hacia] = { filtrar_secretos: f };
+        delete registro[lado][desde];
+        tocado = true;
+      }
+    }
+    if (tocado) guardarRegistro();
+    return cambios;
+  }
+
   return {
     db, config, nube, registro, ajustes, destino,
-    buscar, recientes, guardar, olvidar, agregarMensajes, cambiarModo, refrescarRegistro, migrarPendientes,
+    buscar, recientes, guardar, olvidar, agregarMensajes, cambiarModo, refrescarRegistro, migrarPendientes, normalizarIdentidades,
   };
 }

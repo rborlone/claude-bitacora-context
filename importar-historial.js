@@ -18,6 +18,9 @@ const inicio = Date.now();
 // Margen de 1 minuto por si un archivo se escribió mientras corría la importación anterior.
 const desde = todo ? 0 : Number(db.prepare("SELECT valor FROM estado WHERE clave = 'ultima_importacion'").get()?.valor ?? 0) - 60_000;
 
+try {
+  for (const c of await almacen.normalizarIdentidades()) console.log(`${c.donde}: ${c.desde} → ${c.hacia} (${c.filas} filas)`);
+} catch (e) { console.log(`✗ identidades: ${e.message}`); }
 if (almacen.nube) {
   try {
     await almacen.refrescarRegistro();

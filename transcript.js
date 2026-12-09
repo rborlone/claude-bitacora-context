@@ -91,7 +91,8 @@ export async function importarTranscript(almacen, archivo) {
   const n = await almacen.agregarMensajes(mensajes);
   // Otro proceso pudo avanzar más mientras tanto: el avance no retrocede, salvo que el archivo se haya reescrito.
   const nuevo = lectura.desde < previo ? 'excluded.bytes' : 'max(coalesce(bytes, 0), excluded.bytes)';
-  db.prepare(`INSERT INTO importaciones (archivo, bytes) VALUES (?, ?)
+  // lineas se da explícito: en las bases que vienen de v0.3 la columna es NOT NULL sin valor por defecto.
+  db.prepare(`INSERT INTO importaciones (archivo, lineas, bytes) VALUES (?, 0, ?)
               ON CONFLICT(archivo) DO UPDATE SET bytes = ${nuevo}`).run(archivo, lectura.fin);
   return n;
 }

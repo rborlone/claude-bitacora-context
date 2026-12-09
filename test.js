@@ -17,7 +17,7 @@ const { operaciones } = await import('./motor.js');
 const { abrirAlmacen } = await import('./almacen.js');
 const { importarTranscript } = await import('./transcript.js');
 const { filtrarSecretos } = await import('./secretos.js');
-const { raizProyecto, infoProyecto, normalizarRemote, proyectoDesdeTexto } = await import('./proyecto.js');
+const { raizProyecto, infoProyecto, normalizarRemote, proyectoDesdeTexto, idDeRuta, normalizarIdLegado, rutaDeId } = await import('./proyecto.js');
 const { trocear, tituloDeArchivo, indexarFuente, quitarFuente, listarFuentes } = await import('./documentos.js');
 const { clienteNube } = await import('./nube.js');
 const worker = (await import('./nube/worker.js')).default;
@@ -68,6 +68,17 @@ assert.deepEqual(infoProyecto(join(conRemote)), { id: 'github.com/yo/app', raiz:
 assert.equal(infoProyecto(arbol).id, 'github.com/yo/app', 'un worktree comparte la identidad del repo');
 assert.deepEqual(proyectoDesdeTexto('github.com/yo/app'), { id: 'github.com/yo/app', raiz: '' });
 assert.equal(proyectoDesdeTexto(conRemote).id, 'github.com/yo/app');
+
+// Las carpetas del home se identifican relativas a él, iguales en macOS y Linux.
+assert.equal(idDeRuta('/Users/yo', '/Users/yo'), '~');
+assert.equal(idDeRuta('/Users/yo/Proyectos/x', '/Users/yo'), '~/Proyectos/x');
+assert.equal(idDeRuta('/Users/yoyo/x', '/Users/yo'), '/Users/yoyo/x', 'no confunde un prefijo con el home');
+assert.equal(normalizarIdLegado('/home/yo/Proyectos/x'), '~/Proyectos/x');
+assert.equal(normalizarIdLegado('/Users/yo'), '~');
+assert.equal(normalizarIdLegado('/var/x'), '/var/x');
+assert.equal(normalizarIdLegado('github.com/yo/app'), 'github.com/yo/app');
+assert.equal(rutaDeId('~/Proyectos/x', '/home/yo'), '/home/yo/Proyectos/x');
+assert.equal(proyectoDesdeTexto('/home/otra-maquina/Proyectos/no-existe').id, '~/Proyectos/no-existe');
 
 // --- motor sobre la base local ---
 const db = abrir(':memory:');
@@ -128,6 +139,13 @@ assert.equal((await soloLocal.buscar({ consulta: 'Hunter2024' })).mensajes.lengt
 db.prepare('UPDATE importaciones SET bytes = NULL, lineas = 4').run(); // avance en líneas, como en v0.3
 appendFileSync(t, ultima.slice(20));
 assert.equal(await importarTranscript(soloLocal, t), 1, 'convierte el avance en líneas a bytes y sigue desde ahí');
+
+// Una base que viene de v0.3 (importaciones.lineas NOT NULL sin valor por defecto) registra el avance de los transcripts nuevos.
+const dvi = abrir(vieja);
+const almVieja = abrirAlmacen({ db: dvi, config: { modo: 'local', historial: 'nube' }, nube: null, rutaRegistro: reg('vieja') });
+assert.ok(await importarTranscript(almVieja, t) > 0);
+assert.ok(dvi.prepare('SELECT bytes FROM importaciones WHERE archivo = ?').get(t).bytes > 0, 'queda registrado hasta dónde se leyó');
+dvi.close();
 
 // --- documentos: troceo por sección ---
 assert.equal(tituloDeArchivo('/w/Plan-de-Recuperaci%C3%B3n.md'), 'Plan de Recuperación', 'decodifica nombres de wiki de Azure DevOps');
@@ -261,6 +279,32 @@ assert.equal((await maquinaA.recientes({ p: app })).memorias.every(m => typeof m
 assert.ok(!(await maquinaA.recientes({ p: app })).memorias.some(m => m.texto.includes('abcdef123456')), 'filtra al volver si se pide');
 assert.deepEqual(await clienteNube(configNube).proyectosConDatos(), [], 'no queda nada en la nube');
 assert.deepEqual(await clienteNube(configNube).listarProyectos(), []);
+
+// Identidades de v0.4 (/Users/…, /home/…): se juntan en ~/… en la base local, la nube y el registro.
+const nubeDirecta = clienteNube(configNube);
+const mac = abrirAlmacen({ db: abrir(':memory:'), config: configNube, rutaRegistro: reg('mac') });
+await mac.guardar({ texto: 'Los deploys de RN son los jueves', p: { id: '/Users/yo/Proyectos/RN', raiz: '' } });
+await nubeDirecta.marcarProyecto({ id: '/home/yo/Proyectos/RN' });
+await nubeDirecta.insertar({ tabla: 'memorias', filas: [{ clave: 'l1', proyecto: '/home/yo/Proyectos/RN', tipo: 'nota', creado: '2026-12-01', tags: '', texto: 'RN usa AKS' }] });
+const cambios = await mac.normalizarIdentidades();
+assert.deepEqual(cambios.map(c => [c.donde, c.desde, c.hacia, c.filas]),
+  [['local', '/Users/yo/Proyectos/RN', '~/Proyectos/RN', 1], ['nube', '/home/yo/Proyectos/RN', '~/Proyectos/RN', 1]]);
+assert.deepEqual((await nubeDirecta.listarProyectos()).map(x => x.id), ['~/Proyectos/RN'], 'el registro de la nube también');
+assert.equal((await nubeDirecta.buscar({ consulta: 'AKS' })).memorias[0].proyecto, '~/Proyectos/RN', 'el índice sigue encontrando lo renombrado');
+assert.deepEqual(await mac.normalizarIdentidades(), [], 'repetirlo no cambia nada');
+
+// Con modo local solo sube lo registrado en la nube; con modo nube por defecto, sube y registra todo lo demás.
+await mac.guardar({ texto: 'Nota de otro repo', p: { id: 'github.com/yo/otro', raiz: '' } });
+await mac.refrescarRegistro();
+assert.equal(await mac.migrarPendientes(), 1);
+const macNube = abrirAlmacen({ db: mac.db, config: { ...configNube, modo: 'nube' }, rutaRegistro: reg('mac') });
+assert.equal(await macNube.migrarPendientes(), 1);
+assert.deepEqual((await nubeDirecta.listarProyectos()).map(x => x.id).sort(), ['github.com/yo/otro', '~/Proyectos/RN']);
+assert.deepEqual(await mac.db.prepare('SELECT count(*) AS n FROM memorias_datos').get().n, 0, 'no queda nada en local');
+for (const id of ['github.com/yo/otro', '~/Proyectos/RN']) {
+  await nubeDirecta.borrarProyecto({ proyecto: id });
+  await nubeDirecta.desmarcarProyecto({ id });
+}
 
 // --- servidor MCP por stdio, con la nube configurada ---
 const tmpSrv = join(tmp, 'srv');

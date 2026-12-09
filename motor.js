@@ -18,7 +18,9 @@ export const ESQUEMA = [
     INSERT INTO memorias_fts (rowid, texto, tags) VALUES (new.id, new.texto, new.tags); END`,
   `CREATE TRIGGER IF NOT EXISTS memorias_ad AFTER DELETE ON memorias_datos BEGIN
     INSERT INTO memorias_fts (memorias_fts, rowid, texto, tags) VALUES ('delete', old.id, old.texto, old.tags); END`,
-  `CREATE TRIGGER IF NOT EXISTS memorias_au AFTER UPDATE ON memorias_datos BEGIN
+  // El índice solo cambia si cambia el texto: renombrar un proyecto no lo toca (v0.4 usaba memorias_au/mensajes_au).
+  'DROP TRIGGER IF EXISTS memorias_au',
+  `CREATE TRIGGER IF NOT EXISTS memorias_au_texto AFTER UPDATE OF texto, tags ON memorias_datos BEGIN
     INSERT INTO memorias_fts (memorias_fts, rowid, texto, tags) VALUES ('delete', old.id, old.texto, old.tags);
     INSERT INTO memorias_fts (rowid, texto, tags) VALUES (new.id, new.texto, new.tags); END`,
 
@@ -31,7 +33,8 @@ export const ESQUEMA = [
     INSERT INTO mensajes_fts (rowid, texto) VALUES (new.id, new.texto); END`,
   `CREATE TRIGGER IF NOT EXISTS mensajes_ad AFTER DELETE ON mensajes_datos BEGIN
     INSERT INTO mensajes_fts (mensajes_fts, rowid, texto) VALUES ('delete', old.id, old.texto); END`,
-  `CREATE TRIGGER IF NOT EXISTS mensajes_au AFTER UPDATE ON mensajes_datos BEGIN
+  'DROP TRIGGER IF EXISTS mensajes_au',
+  `CREATE TRIGGER IF NOT EXISTS mensajes_au_texto AFTER UPDATE OF texto ON mensajes_datos BEGIN
     INSERT INTO mensajes_fts (mensajes_fts, rowid, texto) VALUES ('delete', old.id, old.texto);
     INSERT INTO mensajes_fts (rowid, texto) VALUES (new.id, new.texto); END`,
 
@@ -136,10 +139,25 @@ export async function desmarcarProyecto(ad, { id }) {
   await ad.lote([{ sql: 'DELETE FROM proyectos WHERE id = ?', args: [id] }]);
 }
 
+// Cambia la identidad de un proyecto (p. ej. /Users/u/x → ~/x) en sus memorias, su historial y el registro de la nube.
+// Si `hacia` ya existe, se juntan; en el registro queda el filtro de secretos más estricto. Devuelve las filas movidas.
+export async function renombrarProyecto(ad, { desde, hacia }) {
+  if (!desde || desde === hacia) return 0;
+  const r = await ad.lote([
+    { sql: 'UPDATE memorias_datos SET proyecto = ? WHERE proyecto = ? RETURNING id', args: [hacia, desde] },
+    { sql: 'UPDATE mensajes_datos SET proyecto = ? WHERE proyecto = ? RETURNING id', args: [hacia, desde] },
+    { sql: `INSERT INTO proyectos (id, filtrar_secretos, actualizado) SELECT ?, filtrar_secretos, ? FROM proyectos WHERE id = ?
+      ON CONFLICT (id) DO UPDATE SET filtrar_secretos = MAX(filtrar_secretos, excluded.filtrar_secretos), actualizado = excluded.actualizado`,
+    args: [hacia, new Date().toISOString(), desde] },
+    { sql: 'DELETE FROM proyectos WHERE id = ?', args: [desde] },
+  ]);
+  return r[0].filas.length + r[1].filas.length;
+}
+
 // Operaciones que expone la nube; la base local ofrece las mismas con `operaciones(ad)`.
 export const OPERACIONES = {
   insertar, guardar, buscar, recientes, olvidar, exportar, borrarProyecto, proyectosConDatos,
-  listarProyectos, marcarProyecto, desmarcarProyecto,
+  listarProyectos, marcarProyecto, desmarcarProyecto, renombrarProyecto,
 };
 
 export function operaciones(ad) {

@@ -1,8 +1,9 @@
 // Identidad de un proyecto. Se usa el remote de git normalizado (github.com/usuario/repo), que es igual en todas las
 // máquinas y en todos los worktrees; si el repo no tiene remote, la raíz del repositorio; fuera de git, la carpeta.
+// Las carpetas dentro del home se guardan relativas a él (~/Proyectos/x), para que coincidan en macOS (/Users/…) y Linux (/home/…).
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 
 // Raíz del repositorio git que contiene `dir`, para que abrir Claude en una subcarpeta comparta la misma memoria.
 const cacheRaices = new Map();
@@ -52,13 +53,34 @@ function remoteDe(raiz) {
   } catch { return ''; }
 }
 
+// Ruta absoluta → identidad: relativa al home si está dentro de él.
+export function idDeRuta(ruta, home = homedir()) {
+  if (ruta === home) return '~';
+  if (home && ruta.startsWith(home + sep)) return '~/' + ruta.slice(home.length + 1).split(sep).join('/');
+  return ruta;
+}
+
+// Identidades guardadas por versiones anteriores con la ruta completa del home (/Users/u/x, /home/u/x) → ~/x.
+// Devuelve la identidad sin cambios si no es de ese tipo.
+export function normalizarIdLegado(id) {
+  const m = /^\/(?:Users|home)\/[^/]+(\/.*)?$/.exec(id);
+  return m ? '~' + (m[1] || '') : id;
+}
+
+// Identidad → carpeta en esta máquina (para leer su .bitacora.json), o '' si no es una ruta.
+export function rutaDeId(id, home = homedir()) {
+  if (id === '~') return home;
+  if (id.startsWith('~/')) return join(home, id.slice(2));
+  return id.startsWith('/') ? id : '';
+}
+
 // { id, raiz }: id identifica el proyecto en la base; raiz es la carpeta local (para buscar su .bitacora.json).
 const cacheInfo = new Map();
 export function infoProyecto(dir) {
   if (!dir) return { id: '', raiz: '' };
   if (cacheInfo.has(dir)) return cacheInfo.get(dir);
   const raiz = raizProyecto(dir);
-  const info = { id: normalizarRemote(remoteDe(raiz)) || raiz, raiz };
+  const info = { id: normalizarRemote(remoteDe(raiz)) || idDeRuta(raiz), raiz };
   cacheInfo.set(dir, info);
   return info;
 }
@@ -67,5 +89,7 @@ export function infoProyecto(dir) {
 export function proyectoDesdeTexto(texto, base = process.cwd()) {
   const t = texto.replace(/^~(?=$|\/)/, homedir());
   if (/^[./]/.test(t) && existsSync(resolve(base, t))) return infoProyecto(resolve(base, t));
-  return { id: t, raiz: '' };
+  const id = normalizarIdLegado(t);
+  const ruta = rutaDeId(id);
+  return { id, raiz: ruta && existsSync(ruta) ? ruta : '' };
 }

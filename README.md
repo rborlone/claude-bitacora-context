@@ -15,7 +15,8 @@ conversaciones y documentos.
 - **Filtra secretos:** antes de guardar, reemplaza tokens, claves y contraseñas reconocibles por `[SECRETO:tipo]`.
 - **Rápida:** 70 MB de transcripts quedan en una base de ~3 MB; una wiki de 30 páginas se indexa en ~0,1 s y una búsqueda tarda milisegundos.
 - **Un proyecto = un repo git:** las memorias se separan por el remote del repositorio (`github.com/usuario/repo`), igual en
-  todas las máquinas, subcarpetas y worktrees. Si el repo no tiene remote, se usa su carpeta raíz.
+  todas las máquinas, subcarpetas y worktrees. Si el repo no tiene remote, se usa su carpeta raíz, relativa al home
+  (`~/Proyectos/x`), así que coincide en macOS y Linux.
 
 ## Requisitos
 
@@ -33,6 +34,10 @@ Dentro de Claude Code:
 
 Reinicia Claude Code. Al iniciar cada sesión, Bitácora importa en segundo plano los transcripts que cambiaron; la primera vez, todo tu historial de conversaciones
 (`~/.claude/projects`), así que las sesiones anteriores también quedan disponibles para buscar.
+
+Para actualizar: `/plugin update bitacora@bitacora-context` y reinicia Claude Code. Si usas el [modo nube](#modo-nube-varias-máquinas),
+actualiza también el Worker **antes** que las máquinas, desde una copia al día de este repo: `npm run configurar` (reusa la
+base D1 y el token, solo vuelve a desplegar). Una versión nueva del plugin puede usar operaciones que el Worker anterior no tiene.
 
 Para desinstalar: `/plugin uninstall bitacora@bitacora-context`. La base en `~/.bitacora/` no se borra; elimínala a mano si quieres.
 
@@ -93,7 +98,11 @@ cd .. && npm run configurar                    # crea la base D1, despliega el W
 ```
 
 `configurar` genera un token aleatorio, lo guarda como secreto del Worker y en `~/.bitacora/config.json` (permisos 600),
-y nunca lo imprime. Para otra máquina, copia ese archivo (o define `BITACORA_URL` y `BITACORA_TOKEN`).
+y nunca lo imprime. Para otra máquina, copia ese archivo (o define `BITACORA_URL` y `BITACORA_TOKEN`). Volver a ejecutarlo es
+seguro: reusa la base y el token, y sirve para desplegar el Worker de una versión nueva.
+
+**Para tener todo en la nube**, pon `"modo": "nube"` en el `config.json` de cada máquina: los proyectos nuevos se guardan
+directo en la nube y, al iniciar la siguiente sesión, se sube lo que cada máquina tenía solo en local.
 
 **Elegir el modo de un proyecto** se hace en lenguaje normal (*"pon este proyecto en la nube"*): al cambiarlo, sus
 memorias e historial se mueven al nuevo lugar. La decisión queda en la nube, así que todas las máquinas la respetan, y lo
@@ -111,10 +120,17 @@ Qué decide el modo y el filtro de un proyecto, de mayor a menor prioridad:
 { "modo": "local", "historial": "nube", "url": "https://bitacora.<tu-cuenta>.workers.dev", "token": "…" }
 ```
 
-- `modo`: dónde viven los proyectos sin modo propio (`local` por defecto).
+- `modo`: dónde viven los proyectos sin modo propio (`local` por defecto). Con `"nube"`, al iniciar cada sesión se suben
+  y registran en la nube también los proyectos que tenían datos solo en local (salvo los que fijan `"local"`).
 - `historial`: con `"local"`, las conversaciones quedan siempre en cada máquina y a la nube suben solo las memorias.
 
 La documentación indexada es siempre local: cada máquina indexa sus propias copias de las wikis.
+
+Cada llamada a la nube espera hasta 15 s y se reintenta una vez si falla la red; los hooks esperan 7 s sin reintentar,
+para no pasar el límite de 10 s de Claude Code (lo que no alcancen a subir se sube en la siguiente importación).
+
+Al actualizar desde v0.4.0, la primera importación renombra los proyectos que estaban guardados con la ruta completa
+(`/Users/yo/x`, `/home/yo/x`) a `~/x`, en local y en la nube, y junta los que eran el mismo proyecto en otra máquina.
 
 Sin conexión, las búsquedas avisan y siguen con lo local (documentación incluida), y el historial se sube en la siguiente
 importación: las claves únicas evitan duplicados al reintentar.
@@ -163,7 +179,7 @@ quedan en la misma carpeta).
 | `motor.js` | Esquema y operaciones de memorias e historial, comunes a SQLite local y a D1 |
 | `db.js` | Base local: apertura, migraciones y búsqueda en la documentación |
 | `nube.js`, `nube/` | Cliente HTTP y Worker de Cloudflare (`worker.js`, `wrangler.toml`) |
-| `proyecto.js` | Identidad del proyecto a partir del remote de git |
+| `proyecto.js` | Identidad del proyecto: el remote de git o, sin remote, la carpeta relativa al home (`~/…`) |
 | `secretos.js` | Filtro de secretos |
 | `transcript.js` | Importación incremental de los transcripts |
 | `documentos.js` | Troceo por sección e indexado incremental de markdown |
@@ -179,7 +195,18 @@ claude plugin validate .         # validar los manifiestos
 npm run importar-historial       # importar a mano lo que cambió (agrega -- --todo para revisar todo)
 ```
 
+## Versiones
+
+- **0.4.1**: los proyectos sin remote se identifican relativos al home (`~/Proyectos/x`), iguales en macOS y Linux; al
+  actualizar se renombran y se juntan solos los guardados con la ruta completa (requiere desplegar el Worker de nuevo). Con
+  `"modo": "nube"` se sube automáticamente lo que estaba solo en local. La nube espera 15 s y reintenta una vez si falla la
+  red. Arreglo: en bases que venían de v0.3 no se registraba el avance de los transcripts nuevos y cada sesión los releía enteros.
+- **0.4.0**: modo nube por proyecto (Cloudflare Workers + D1) y filtro de secretos.
+- **0.3.0**: indexado de documentación en markdown.
+
 ## Ideas para más adelante
+
+- Página web en el Worker para revisar los proyectos, buscar y leer las conversaciones (protegida con Cloudflare Access)
 
 - Búsqueda semántica con embeddings locales (Ollama) y la extensión `sqlite-vec`
 - Resumen automático de cada sesión al compactar
