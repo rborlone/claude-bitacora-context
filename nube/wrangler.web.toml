@@ -1,0 +1,21 @@
+# Plantilla del Worker de la app de notas en línea. `npm run configurar-web` la copia a wrangler.web.local.toml, con tu
+# base y los datos de acceso, y despliega con esa copia, que no se versiona.
+name = "bitacora-notas"
+main = "web.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "../notas/web"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bitacora"
+database_id = "POR_CONFIGURAR"
+
+[vars]
+GOOGLE_ID = ""
+ADMIN = ""

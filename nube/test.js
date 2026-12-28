@@ -1,0 +1,295 @@
+// Pruebas de las notas en la nube: sincronización entre dos equipos por el Worker real, app en línea y acceso.
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { d1Falso } from './d1-falso.js';
+
+const tmp = mkdtempSync(join(tmpdir(), 'notas-nube-'));
+process.env.BITACORA_DB = join(tmp, 'x.db');
+const api = (await import('./worker.js')).default;
+const { adaptadorD1 } = await import('./worker.js');
+const web = (await import('./web.js')).default;
+const { clienteNube } = await import('../nube.js');
+const { abrirBoveda } = await import('../notas/boveda.js');
+const { bovedaD1 } = await import('../notas/notas-d1.js');
+const { crearSincronizador } = await import('../notas/sincronizar.js');
+const { filtrarSecretos } = await import('../secretos.js');
+
+const remota = new DatabaseSync(':memory:');
+const DB = d1Falso(remota);
+const TOKEN = 't'.repeat(40);
+const servidor = createServer(async (req, res) => {
+  const partes = []; for await (const p of req) partes.push(p);
+  const r = await api.fetch(new Request(`http://x${req.url}`, { method: req.method, headers: req.headers, body: Buffer.concat(partes) }), { DB, TOKEN });
+  res.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
+});
+await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
+const nube = clienteNube({ url: `http://127.0.0.1:${servidor.address().port}`, token: TOKEN });
+
+function equipo(nombre) {
+  const dir = join(tmp, nombre);
+  const boveda = abrirBoveda(dir);
+  const sinc = crearSincronizador({ db: new DatabaseSync(':memory:'), boveda, nube, equipo: nombre, tieneSecretos: t => filtrarSecretos(t) !== t });
+  return {
+    dir, boveda, sinc,
+    leer: r => readFileSync(join(dir, r), 'utf8'),
+    poner: (r, t) => { mkdirSync(join(dir, r, '..'), { recursive: true }); writeFileSync(join(dir, r), t); },
+    quitar: r => rmSync(join(dir, r), { recursive: true }),
+    hay: r => existsSync(join(dir, r)),
+  };
+}
+const mac = equipo('mac'), linux = equipo('linux');
+const todos = async () => { for (let i = 0; i < 3; i++) { await mac.sinc(); await linux.sinc(); } };
+
+// --- sincronizar ---
+mac.poner('Inicio.md', '# Inicio\r\n[[P/Plan]]\r\n');
+mac.poner('P/Plan.md', 'plan');
+mac.poner('P/Clave.md', 'password=Sup3rS3creta!');
+mac.poner('Cliente/Privada.md', 'no sale de aquí');
+mac.poner('Cliente/.bitacora.json', '{ "modo": "local" }');
+let r = await mac.sinc();
+assert.equal(r.subidas, 2);
+assert.match(r.avisos.join(), /P\/Clave\.md: no se subió porque parece tener una contraseña/);
+assert.equal((await linux.sinc()).bajadas, 2);
+assert.equal(linux.leer('Inicio.md'), '# Inicio\r\n[[P/Plan]]\r\n', 'idéntica, con sus saltos de línea');
+assert.ok(!linux.hay('P/Clave.md') && !linux.hay('Cliente'));
+await linux.sinc();
+assert.equal(await linux.sinc(), null, 'sin cambios no hace nada');
+
+linux.poner('P/Plan.md', 'plan v2');
+await todos();
+assert.equal(mac.leer('P/Plan.md'), 'plan v2');
+
+mac.poner('P/Plan.md', 'desde el mac'); linux.poner('P/Plan.md', 'desde linux');
+await todos();
+const copias = d => readdirSync(join(d, 'P')).filter(f => f.includes('conflicto'));
+assert.equal(mac.leer('P/Plan.md'), 'desde el mac');
+assert.equal(linux.leer('P/Plan.md'), 'desde el mac');
+assert.match(copias(linux.dir)[0], /^Plan \(conflicto linux /);
+assert.equal(linux.leer(`P/${copias(linux.dir)[0]}`), 'desde linux', 'no se pierde ninguna versión');
+assert.deepEqual(copias(mac.dir), copias(linux.dir), 'la copia llega a los dos');
+
+mac.quitar(`P/${copias(mac.dir)[0]}`);
+await todos();
+assert.equal(copias(linux.dir).length, 0);
+assert.equal(readdirSync(join(linux.dir, '.papelera')).length, 1, 'lo borrado en otro equipo queda en la papelera');
+
+mac.quitar('P/Plan.md'); linux.poner('P/Plan.md', 'editada mientras la borraban');
+await todos();
+assert.equal(mac.leer('P/Plan.md'), 'editada mientras la borraban', 'editar gana a borrar');
+
+linux.boveda.mover({ desde: 'P/Plan.md', hacia: 'P/PLAN.md' });
+await todos();
+assert.ok(readdirSync(join(mac.dir, 'P')).includes('PLAN.md') && !readdirSync(join(mac.dir, 'P')).includes('Plan.md'), 'cambio de mayúsculas');
+assert.equal(mac.leer('P/PLAN.md'), 'editada mientras la borraban');
+
+// Una carpeta que aparece vacía no borra todo en la nube.
+rmSync(linux.dir, { recursive: true }); mkdirSync(linux.dir);
+r = await linux.sinc();
+assert.match(r.avisos.join(), /Faltan 2 de 2 notas/);
+assert.equal((await nube.notasLista()).filter(n => !n.borrada).length, 2);
+await linux.sinc({ confirmarBorrados: true });
+assert.equal((await nube.notasLista()).filter(n => !n.borrada).length, 0);
+await mac.sinc();
+assert.ok(!mac.hay('Inicio.md') && mac.hay('P/Clave.md') && mac.hay('Cliente/Privada.md'));
+
+await assert.rejects(nube.notasEscribir({ ruta: '../x.md', texto: '' }), /400/);
+await assert.rejects(nube.notasEscribir({ ruta: 'a.md', texto: 'x'.repeat(900_001) }), /413/);
+
+// --- las mismas operaciones, en disco y en D1 ---
+const disco = abrirBoveda(join(tmp, 'disco'));
+const enD1 = bovedaD1(adaptadorD1(DB));
+remota.exec('DELETE FROM notas_archivos');
+for (const b of [disco, enD1]) {
+  const falla = (estado, f) => assert.rejects(async () => f(), e => e.estado === estado);
+  const texto = async ruta => (await b.leer(ruta)).texto;
+  await b.crearProyecto({ nombre: 'A' });
+  await b.crear({ ruta: 'A/docs/Uso', texto: '[[Inicio]] [volver](../Inicio.md) ![f](img/f.png) #guía\nUn unicornio' });
+  await b.crear({ ruta: 'B/Otra.md', texto: 'Ver [[Uso|uso]] y [[A/Inicio]]' });
+  await falla(409, () => b.crear({ ruta: 'A/docs/Uso.md' }));
+  await falla(409, () => b.crearProyecto({ nombre: 'A' }));
+  await falla(400, () => b.crear({ ruta: '../x' }));
+  await falla(400, () => b.crear({ ruta: 'a[b]' }));
+  await falla(404, () => b.leer('nada.md'));
+  assert.deepEqual((await b.leer('A/docs/Uso.md')).entrantes, [{ ruta: 'B/Otra.md', lineas: ['Ver [[Uso|uso]] y [[A/Inicio]]'] }]);
+  assert.deepEqual((await b.buscar({ consulta: 'UNICORNIO' })).map(x => [x.ruta, x.linea]), [['A/docs/Uso.md', 'Un unicornio']]);
+  assert.equal((await b.buscar({ consulta: '#guia', proyecto: 'A' })).length, 1);
+  assert.equal((await b.buscar({ consulta: '#guia', proyecto: 'B' })).length, 0);
+  assert.equal((await b.mover({ desde: 'A/docs/Uso.md', hacia: 'B/Manual' })).corregidas, 2);
+  assert.equal(await texto('B/Manual.md'), '[[Inicio]] [volver](../A/Inicio.md) ![f](../A/docs/img/f.png) #guía\nUn unicornio', 'la imagen sigue apuntando al mismo lugar');
+  assert.equal(await texto('B/Otra.md'), 'Ver [[Manual|uso]] y [[A/Inicio]]');
+  await b.mover({ desde: 'A', hacia: 'Alfa' });
+  assert.equal(await texto('B/Otra.md'), 'Ver [[Manual|uso]] y [[Alfa/Inicio]]');
+  await falla(409, () => b.mover({ desde: 'Alfa', hacia: 'B' }));
+  await falla(400, () => b.mover({ desde: 'Alfa', hacia: 'Alfa/x' }));
+  await b.mover({ desde: 'B/Otra.md', hacia: 'B/OTRA.md' });
+  const n = await b.leer('B/OTRA.md');
+  await b.guardar({ ...n, texto: 'nuevo' });
+  await falla(409, () => b.guardar({ ...n, texto: 'viejo' }));
+  await b.borrar({ ruta: 'B' });
+  const a = await b.arbol();
+  assert.deepEqual(a.notas.map(x => x.ruta), ['Alfa/Inicio.md']);
+  assert.ok(a.carpetas.includes('Alfa') && !a.carpetas.includes('B'));
+  await b.crear({ ruta: 'B/OTRA.md', texto: 'renace' });
+}
+// Si las notas cambian mientras se mueve algo, no queda a medias.
+const ad = adaptadorD1(DB);
+const interferido = bovedaD1({ ...ad, lote: async s => { remota.exec("UPDATE notas_archivos SET rev = rev + 100 WHERE ruta = 'B/OTRA.md'"); return ad.lote(s); } });
+await assert.rejects(interferido.mover({ desde: 'Alfa', hacia: 'Z' }), e => e.estado === 409);
+assert.ok((await enD1.arbol()).notas.some(n => n.ruta === 'Alfa/Inicio.md'));
+
+// --- app en línea: un navegador de mentira y un Google de mentira ---
+const ORIGEN = 'https://n.workers.dev';
+const env = { DB, GOOGLE_ID: 'mi-app', GOOGLE_SECRETO: 'secreto', ADMIN: 'Jefa@x.cl', ASSETS: { fetch: async () => new Response('interfaz') } };
+const fetchReal = globalThis.fetch;
+let respuestaGoogle, pedidoGoogle;
+globalThis.fetch = async (u, o) => {
+  assert.equal(String(u), 'https://oauth2.googleapis.com/token');
+  pedidoGoogle = o.body;
+  return respuestaGoogle();
+};
+class Navegador {
+  galletas = new Map();
+  async pedir(ruta, { metodo = 'GET', datos, cabeceras = { 'x-bitacora-token': 'en-linea' } } = {}) {
+    const r = await web.fetch(new Request(ORIGEN + ruta, {
+      method: metodo, headers: { ...cabeceras, cookie: [...this.galletas].map(([k, v]) => `${k}=${v}`).join('; ') },
+      body: datos === undefined ? undefined : JSON.stringify(datos),
+    }), env);
+    for (const g of r.headers.getSetCookie()) {
+      assert.match(g, /^__Host-.*; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=\d+$/);
+      const [k, v] = g.split(';')[0].split('=');
+      if (/Max-Age=0$/.test(g)) this.galletas.delete(k); else this.galletas.set(k, v);
+    }
+    return r;
+  }
+  async entrar(email, { cambios = {}, vuelta = {} } = {}) {
+    const ida = new URL((await this.pedir('/entrar')).headers.get('location'));
+    assert.equal(ida.origin, 'https://accounts.google.com');
+    assert.equal(ida.searchParams.get('redirect_uri'), `${ORIGEN}/entrar/google`);
+    const datos = { iss: 'https://accounts.google.com', aud: 'mi-app', exp: Date.now() / 1000 + 60, nonce: ida.searchParams.get('nonce'), sub: `sub-${email.toLowerCase()}`, email, email_verified: true, ...cambios };
+    respuestaGoogle = () => Response.json({ id_token: `x.${Buffer.from(JSON.stringify(datos)).toString('base64url')}.x` });
+    return this.pedir(`/entrar/google?${new URLSearchParams({ code: 'c', state: ida.searchParams.get('state'), ...vuelta })}`);
+  }
+  async api(metodo, ruta, datos) {
+    const r = await this.pedir(ruta, { metodo, datos });
+    return { estado: r.status, ...(await r.json().then(j => (Array.isArray(j) ? { lista: j } : j))) };
+  }
+}
+const estados = async (n, casos) => { for (const [estado, ...a] of casos) assert.equal((await n.api(...a)).estado, estado, `${estado} ${JSON.stringify(a)}`); };
+await DB.batch(['notas_archivos'].map(t => DB.prepare(`DELETE FROM ${t}`)));
+
+// Login
+const jefa = new Navegador();
+assert.match(await (await jefa.pedir('/')).text(), /Entrar con Google/);
+await estados(jefa, [[401, 'GET', '/api/arbol'], [401, 'GET', '/api/personas'], [401, 'POST', '/api/borrar', { ruta: 'A' }]]);
+let e = await jefa.entrar('jefa@x.cl');
+assert.equal(e.status, 302);
+assert.equal(pedidoGoogle.get('client_secret'), 'secreto');
+assert.ok(pedidoGoogle.get('code_verifier').length >= 43);
+assert.ok(jefa.galletas.has('__Host-sesion') && !jefa.galletas.has('__Host-entrada'));
+assert.equal(await (await jefa.pedir('/')).text(), 'interfaz');
+assert.equal((await jefa.api('GET', '/api/arbol')).yo.general, true);
+assert.ok(!JSON.stringify((await DB.prepare('SELECT * FROM sesiones').all()).results).includes(jefa.galletas.get('__Host-sesion')), 'en la base solo queda el hash');
+for (const [que, op] of Object.entries({
+  'otra app': { cambios: { aud: 'otra' } }, 'otro emisor': { cambios: { iss: 'https://malo.cl' } }, vencido: { cambios: { exp: 1 } },
+  'otro intento': { cambios: { nonce: 'x' } }, 'sin nonce': { cambios: { nonce: undefined } }, 'sin verificar': { cambios: { email_verified: false } },
+  'verificado como texto': { cambios: { email_verified: 'false' } }, 'estado ajeno': { vuelta: { state: 'x' } }, 'sin código': { vuelta: { code: '' } },
+  'otra cuenta con el mismo correo': { cambios: { sub: 'otro' } },
+})) {
+  const n = new Navegador();
+  assert.equal((await n.entrar('jefa@x.cl', op)).status, 403, que);
+  assert.ok(!n.galletas.has('__Host-sesion'), que);
+}
+const extrana = new Navegador();
+e = await extrana.entrar('"<b>extraña"@x.cl');
+assert.equal(e.status, 403);
+assert.ok(!(await e.text()).includes('<b>'), 'escapa el correo');
+assert.equal((await jefa.pedir('/api/arbol', { cabeceras: {} })).status, 403, 'exige la cabecera propia');
+for (const falta of ['GOOGLE_ID', 'GOOGLE_SECRETO', 'ADMIN']) {
+  for (const ruta of ['/', '/api/arbol']) assert.equal((await web.fetch(new Request(ORIGEN + ruta), { ...env, [falta]: '' })).status, 503);
+}
+
+// Roles
+const nota = (ruta, texto) => jefa.api('POST', '/api/nota', { ruta, texto });
+for (const nombre of ['A', 'B', 'Secreto']) assert.equal((await jefa.api('POST', '/api/proyecto', { nombre })).estado, 200);
+await nota('A/Uno.md', 'uno [[Plan]] zafiro #comun'); await nota('B/Dos.md', '[[A/Uno]] zafiro');
+await nota('Secreto/Plan.md', 'zafiro #oculta [[A/Uno]]'); await nota('Suelta.md', 'zafiro [[A/Uno]]');
+await estados(jefa, [
+  [200, 'POST', '/api/permiso', { correo: 'Ana@x.cl', proyecto: 'A', rol: 'admin' }], [200, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'A', rol: 'editor' }],
+  [200, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'B', rol: 'editor' }],
+  [404, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'Nada', rol: 'editor' }], [400, 'POST', '/api/permiso', { correo: 'eva', proyecto: 'A', rol: 'editor' }],
+  [400, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'A', rol: 'dios' }], [400, 'POST', '/api/general', { correo: 'jefa@x.cl', general: false }],
+  [400, 'POST', '/api/quitar-persona', { correo: 'jefa@x.cl' }],
+]);
+const ana = new Navegador(), eva = new Navegador();
+assert.equal((await ana.entrar('ana@x.cl')).status, 302);
+assert.equal((await eva.entrar('eva@x.cl')).status, 302);
+
+let a = await ana.api('GET', '/api/arbol');
+assert.deepEqual([a.carpetas, a.notas.map(n => n.ruta).sort(), a.yo], [['A'], ['A/Inicio.md', 'A/Uno.md'], { correo: 'ana@x.cl', general: false, administra: ['A'] }]);
+assert.deepEqual((await ana.api('GET', '/api/buscar?q=zafiro')).lista.map(x => x.ruta), ['A/Uno.md']);
+assert.deepEqual((await ana.api('GET', '/api/buscar?q=zafiro&proyecto=Secreto')).lista, []);
+assert.deepEqual((await ana.api('GET', '/api/nota?ruta=A/Uno.md')).entrantes, [], 'no revela qué notas ajenas la enlazan');
+assert.deepEqual((await eva.api('GET', '/api/nota?ruta=A/Uno.md')).entrantes.map(x => x.ruta), ['B/Dos.md']);
+for (const n of [ana, eva]) {
+  await estados(n, [
+    [403, 'GET', '/api/nota?ruta=Secreto/Plan.md'], [403, 'GET', '/api/nota?ruta=Secreto/NoExiste.md'], [403, 'GET', '/api/nota?ruta=Suelta.md'],
+    [400, 'GET', '/api/nota?ruta=A/../Secreto/Plan.md'], [400, 'GET', '/api/nota'],
+    [403, 'PUT', '/api/nota', { ruta: 'Secreto/Plan.md', texto: 'x', version: 'x' }], [403, 'POST', '/api/nota', { ruta: 'Secreto/x.md', texto: '' }],
+    [403, 'POST', '/api/nota', { ruta: 'suelta2.md', texto: '' }], [403, 'POST', '/api/nota', { ruta: 'Nuevo/x.md', texto: '' }], [403, 'POST', '/api/nota', { ruta: 'constructor/x.md' }],
+    [403, 'POST', '/api/carpeta', { ruta: 'Nuevo' }], [403, 'POST', '/api/proyecto', { nombre: 'Nuevo' }],
+    [403, 'POST', '/api/mover', { desde: 'A/Uno.md', hacia: 'Secreto/Uno.md' }], [403, 'POST', '/api/mover', { desde: 'Secreto/Plan.md', hacia: 'A/Plan.md' }],
+    [403, 'POST', '/api/mover', { desde: 'A', hacia: 'Mio' }], [403, 'POST', '/api/mover', { desde: 'A/Uno.md', hacia: 'Uno.md' }],
+    [403, 'POST', '/api/borrar', { ruta: 'A' }], [403, 'POST', '/api/borrar', { ruta: 'Secreto' }],
+    [403, 'POST', '/api/general', { correo: 'eva@x.cl', general: true }], [403, 'POST', '/api/quitar-persona', { correo: 'eva@x.cl' }],
+    [403, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'Secreto', rol: 'editor' }], [403, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'A', rol: 'admin' }],
+    [403, 'POST', '/api/permiso', { correo: 'ana@x.cl', proyecto: 'A', rol: 'editor' }], [403, 'POST', '/api/permiso', { correo: 'eva@x.cl', rol: 'editor' }],
+  ]);
+}
+// La administradora de A agrega y quita editores, solo ahí, y no ve los permisos de otros proyectos.
+await estados(eva, [[403, 'GET', '/api/personas'], [403, 'POST', '/api/permiso', { correo: 'leo@x.cl', proyecto: 'A', rol: 'editor' }]]);
+await estados(ana, [[200, 'POST', '/api/permiso', { correo: 'leo@x.cl', proyecto: 'A', rol: 'editor' }]]);
+let p = await ana.api('GET', '/api/personas');
+assert.deepEqual(p.proyectos, ['A']);
+assert.deepEqual(p.personas.map(x => [x.correo, x.permisos.map(y => `${y.proyecto}:${y.rol}`).join()]).sort(), [['ana@x.cl', 'A:admin'], ['eva@x.cl', 'A:editor'], ['leo@x.cl', 'A:editor']]);
+
+// Renombrar corrige también los enlaces de proyectos que no ve, pero no escribe nombres ajenos en las notas propias.
+assert.equal((await ana.api('POST', '/api/mover', { desde: 'A/Uno.md', hacia: 'A/Plan.md' })).corregidas, 0);
+assert.equal((await ana.api('GET', '/api/nota?ruta=A/Plan.md')).texto, 'uno [[Plan]] zafiro #comun');
+assert.equal((await jefa.api('GET', '/api/nota?ruta=Secreto/Plan.md')).texto, 'zafiro #oculta [[A/Plan]]');
+
+// Al renombrar un proyecto sus permisos lo siguen; al borrarlo, desaparecen y no reviven con el nombre.
+await estados(jefa, [[200, 'POST', '/api/mover', { desde: 'A', hacia: 'Alfa' }]]);
+assert.deepEqual((await ana.api('GET', '/api/arbol')).yo.administra, ['Alfa']);
+await estados(jefa, [[200, 'POST', '/api/borrar', { ruta: 'B' }], [200, 'POST', '/api/proyecto', { nombre: 'B' }]]);
+assert.deepEqual((await eva.api('GET', '/api/arbol')).carpetas, ['Alfa']);
+
+// Quitar el acceso tiene efecto en la siguiente petición, aunque la sesión siga abierta.
+const rev = (await eva.api('GET', '/api/revision')).rev;
+await estados(jefa, [[200, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'B', rol: 'editor' }]]);
+assert.notEqual((await eva.api('GET', '/api/revision')).rev, rev, 'la app abierta se entera del cambio');
+await estados(jefa, [[200, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'B', rol: null }]]);
+await estados(ana, [[200, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'Alfa', rol: null }]]);
+await estados(eva, [[401, 'GET', '/api/arbol']]);
+assert.equal((await eva.entrar('eva@x.cl')).status, 403);
+await estados(jefa, [[200, 'POST', '/api/general', { correo: 'ana@x.cl', general: true }]]);
+await estados(ana, [[200, 'GET', '/api/nota?ruta=Secreto/Plan.md'], [400, 'POST', '/api/quitar-persona', { correo: 'jefa@x.cl' }]]);
+await estados(jefa, [[200, 'POST', '/api/quitar-persona', { correo: 'ana@x.cl' }]]);
+await estados(ana, [[401, 'GET', '/api/arbol']]);
+
+// Cerrar sesión la invalida de verdad.
+const copia = new Navegador();
+copia.galletas = new Map(jefa.galletas);
+await estados(jefa, [[200, 'POST', '/api/nota', { ruta: 'web.md', texto: 'hola' }], [200, 'POST', '/api/salir', {}]]);
+await estados(copia, [[401, 'GET', '/api/arbol']]);
+globalThis.fetch = fetchReal;
+
+// Lo creado en línea llega al equipo.
+await mac.sinc();
+assert.equal(mac.leer('web.md'), 'hola');
+servidor.close();
+rmSync(tmp, { recursive: true });
+console.log('✔ notas en la nube: todas las pruebas pasaron');

@@ -1,5 +1,6 @@
 // Cliente de la nube: las mismas operaciones de motor.js, ejecutadas en el Worker por HTTPS.
 import { OPERACIONES } from './motor.js';
+import { OPERACIONES_NOTAS } from './notas/notas-d1.js';
 
 // Por defecto espera 15 s y reintenta una vez si falla la red (todas las operaciones se pueden repetir: las claves evitan
 // duplicados). Los hooks, que Claude Code corta a los 10 s, usan una espera menor y sin reintento.
@@ -28,5 +29,5 @@ export function clienteNube({ url, token, espera = 15000, reintentos = 1 }) {
       catch (e) { if (!e.red || i >= reintentos) throw e; }
     }
   }
-  return Object.fromEntries(Object.keys(OPERACIONES).map(op => [op, (args = {}) => llamar(op, args)]));
+  return Object.fromEntries(Object.keys({ ...OPERACIONES, ...OPERACIONES_NOTAS }).map(op => [op, (args = {}) => llamar(op, args)]));
 }

@@ -84,6 +84,69 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
   WHERE memorias_fts MATCH 'contrato' ORDER BY bm25(memorias_fts)"
 ```
 
+## Notas
+
+Una app de notas al estilo de Obsidian que corre en tu máquina y se abre en el navegador. Desde una copia de este repo:
+
+```sh
+npm run notas                     # usa ~/Bitacora (la crea si no existe)
+npm run notas -- ~/ruta/carpeta   # usa otra carpeta de markdown
+```
+
+- **Las notas son archivos `.md` reales**: se pueden editar a la vez con cualquier otro programa. Si una nota cambia en el
+  disco mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
+- **Proyectos:** cada carpeta de primer nivel es un proyecto, con sus carpetas y notas. Al elegir uno se ven solo sus notas y
+  etiquetas, y las búsquedas se limitan a él salvo que marques "Todos los proyectos". Para renombrarlo o borrarlo, elige "Todos los proyectos".
+- **Enlaces** `[[Nota]]`, `[[Nota#Sección]]`, `[[Nota|alias]]`, `![[imagen.png]]` y `[texto](ruta.md)`, con autocompletado y
+  la lista de notas que enlazan a la actual. Al renombrar o mover una nota o carpeta, se corrigen los enlaces.
+  Si hay varias notas con el mismo nombre, se prefiere la del mismo proyecto; `[[Proyecto/Nota]]` enlaza a otro.
+- **Etiquetas** `#tema` en el texto o `tags:` en el frontmatter, y buscador que acepta `#etiqueta`.
+- **Teclado:** ⌘K abre o crea una nota, ⌘E cambia la vista, ⌘S guarda (también se guarda solo) y ⌘clic sigue un enlace en el editor.
+- **Borrar** mueve a `.papelera/`, dentro de la misma carpeta.
+- La carpeta se registra como fuente de documentación, así que `bitacora_buscar` también encuentra las notas.
+
+La carpeta por defecto se cambia con `"notas"` en `~/.bitacora/config.json` o con `BITACORA_NOTAS`. Las notas quedan
+solo en tu máquina, salvo que actives la sincronización.
+
+El servidor solo escucha en `127.0.0.1` y exige un token nuevo en cada ejecución, incluido en la dirección que abre.
+Las imágenes con dirección `https://` sí se descargan de internet al ver la nota.
+
+### Notas en línea
+
+Las mismas notas desde cualquier navegador, con login de Google, y sincronizadas con la carpeta de cada equipo. Requiere el
+[modo nube](#modo-nube-varias-máquinas) ya configurado.
+
+1. **Actualiza la API y publica la app**, que queda cerrada para todos: `npm run configurar && npm run configurar-web`.
+   Muestra la dirección `https://bitacora-notas.<tu-cuenta>.workers.dev`.
+2. **Crea la credencial en Google** (console.cloud.google.com): configura la pantalla de consentimiento con público *External* y
+   crea un cliente OAuth de tipo *Web application* con la URI de redirección `https://bitacora-notas.<tu-cuenta>.workers.dev/entrar/google`.
+   Mientras la app de Google esté en modo de prueba, solo entran los usuarios de prueba que agregues ahí.
+3. **Guarda el secreto** (lo pide en la terminal): `cd nube && npx wrangler secret put GOOGLE_SECRETO --config wrangler.web.local.toml`
+4. **Ábrela:** `npm run configurar-web -- --google-id <id> --admin tu@correo.cl`. Ese correo queda como administrador general fijo.
+5. **Sincroniza cada equipo:** agrega `"notas_nube": true` en `~/.bitacora/config.json` y abre la app con `npm run notas`.
+
+**Roles**, que se administran en *Personas y permisos*, en el menú de perfil (arriba a la derecha). Ahí también se cierra la sesión y se elige el tema de día o de noche:
+
+| | Administrador general | Administrador del proyecto | Editor |
+|---|---|---|---|
+| Crear, renombrar y borrar proyectos | ✓ | | |
+| Nombrar administradores, generales o de proyecto | ✓ | | |
+| Agregar y quitar editores | en todos | en su proyecto | |
+| Crear, editar, mover y borrar notas | en todos | en su proyecto | en sus proyectos |
+
+Cada persona ve solo sus proyectos, también al buscar y en los enlaces; las notas sueltas son del administrador general. Quitar a alguien
+tiene efecto de inmediato, y las sesiones duran 7 días. No se envían invitaciones: comparte tú la dirección.
+
+El token de `~/.bitacora/config.json` da acceso a todas las notas, sin roles: no lo compartas con quienes solo usan la app en línea. Si un
+proyecto se renombra en un equipo y no en línea, para la nube es un proyecto nuevo y hay que volver a dar los permisos.
+
+- **Cuándo se sincroniza:** mientras `npm run notas` está abierta, 3 s después de cada cambio y cada 20 s.
+- **Conflictos:** si una nota cambió en dos lados, queda la de la nube y la del equipo se guarda al lado como `(conflicto …)`.
+- **Borrados:** en los demás equipos, la nota pasa a `.papelera/`. Si de pronto falta casi toda la carpeta, no se borra nada en la nube.
+- **No se suben:** las notas que parecen tener contraseñas o claves (se cambia con `"notas_filtrar_secretos": false`), los proyectos que
+  tengan un `.bitacora.json` con `{ "modo": "local" }`, las imágenes y otros adjuntos, las carpetas vacías y las notas de más de 900 KB.
+  El filtro solo revisa lo que sube desde un equipo, no lo que escribes en línea, y activarlo no quita lo que ya estaba en la nube.
+
 ## Modo nube (varias máquinas)
 
 Cada proyecto vive en **local** (solo en esta máquina) o en la **nube**: un Worker de Cloudflare con una base D1 en tu
@@ -184,6 +247,14 @@ quedan en la misma carpeta).
 | `transcript.js` | Importación incremental de los transcripts |
 | `documentos.js` | Troceo por sección e indexado incremental de markdown |
 | `importar-historial.js` | Importa los transcripts, sincroniza el registro de la nube y reindexa la documentación |
+| `notas.js` | Abre la app de notas |
+| `notas/web/enlaces.js`, `notas/comun.js` | Enlaces y etiquetas, comunes al servidor y a la interfaz |
+| `notas/boveda.js`, `notas/servidor.js` | Operaciones sobre la carpeta de notas y servidor HTTP local |
+| `notas/sincronizar.js`, `notas/notas-d1.js` | Sincronización de la carpeta y notas en D1 |
+| `nube/web.js`, `nube/acceso.js`, `configurar-web.js` | Worker de la app en línea, login con Google y su despliegue |
+| `nube/permisos.js` | Roles, permisos y administración de personas |
+| `notas/web/` | Interfaz; `vendor.js` es CodeMirror y markdown-it ya empaquetados (licencias en `LICENCIAS.txt`) |
+| `notas/editor/` | Genera `vendor.js`; solo hace falta para actualizarlo (`npm install && npm run build`) |
 | `configurar.js`, `limpiar-secretos.js` | Configuración de la nube y limpieza de la base local |
 
 ## Desarrollo
@@ -197,6 +268,8 @@ npm run importar-historial       # importar a mano lo que cambió (agrega -- --t
 
 ## Versiones
 
+- **0.5.0**: app de notas en markdown con proyectos, enlaces, etiquetas y buscador; versión en línea con login de Google, roles y sincronización
+  (requiere desplegar el Worker de nuevo).
 - **0.4.1**: los proyectos sin remote se identifican relativos al home (`~/Proyectos/x`), iguales en macOS y Linux; al
   actualizar se renombran y se juntan solos los guardados con la ruta completa (requiere desplegar el Worker de nuevo). Con
   `"modo": "nube"` se sube automáticamente lo que estaba solo en local. La nube espera 15 s y reintenta una vez si falla la
@@ -206,6 +279,7 @@ npm run importar-historial       # importar a mano lo que cambió (agrega -- --t
 
 ## Ideas para más adelante
 
+- Notas: ver memorias y conversaciones en la misma app, herramientas para que Claude escriba notas, grafo, notas diarias y plantillas
 - Página web en el Worker para revisar los proyectos, buscar y leer las conversaciones (protegida con Cloudflare Access)
 
 - Búsqueda semántica con embeddings locales (Ollama) y la extensión `sqlite-vec`

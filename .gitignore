@@ -5,3 +5,4 @@ node_modules/
 .DS_Store
 .wrangler/
 nube/wrangler.local.toml
+nube/wrangler.web.local.toml

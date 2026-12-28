@@ -1,6 +1,6 @@
 {
   "name": "claude-bitacora-context",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Bitácora: memoria persistente para Claude Code con SQLite + FTS5, servidor MCP y hooks. Sin dependencias.",
   "type": "module",
   "private": true,
@@ -8,8 +8,10 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "notas": "node --no-warnings notas.js",
     "importar-historial": "node --no-warnings importar-historial.js",
-    "test": "node --no-warnings test.js",
+    "test": "node --no-warnings test.js && node --no-warnings notas/test.js && node --no-warnings nube/test.js",
+    "configurar-web": "node --no-warnings configurar-web.js",
     "configurar": "node --no-warnings configurar.js",
     "limpiar-secretos": "node --no-warnings limpiar-secretos.js"
   }
