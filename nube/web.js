@@ -6,7 +6,7 @@ import { ESQUEMA_ACCESO, bovedaPara, personasPara } from './permisos.js';
 import { CABECERAS, ErrorNotas } from '../notas/comun.js';
 import { ESQUEMA_NOTAS } from '../notas/notas-d1.js';
 
-const ARCHIVOS = new Set(['/', '/app.js', '/vendor.js', '/enlaces.js', '/tema.js', '/estilo.css', '/LICENCIAS.txt']);
+const ARCHIVOS = new Set(['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/tema.js', '/estilo.css', '/LICENCIAS.txt']);
 const MAX_CUERPO = 4_000_000;
 const json = (cuerpo, status = 200, extra = {}) => new Response(JSON.stringify(cuerpo), {
   status, headers: { ...CABECERAS, 'content-type': 'application/json; charset=utf-8', ...extra },
@@ -28,6 +28,10 @@ const RUTAS = {
   'GET /api/revision': async b => ({ rev: await b.revision() }),
   'GET /api/nota': (b, q) => b.leer(q.get('ruta')),
   'GET /api/buscar': (b, q) => b.buscar({ consulta: q.get('q'), proyecto: q.get('proyecto') }),
+  'GET /api/historial': (b, q) => b.historial(q.get('ruta')),
+  'GET /api/version': (b, q) => b.version(q.get('ruta'), q.get('id')),
+  'GET /api/borradas': b => b.borradas(),
+  'POST /api/restaurar': (b, q, c) => b.restaurar(c),
   'PUT /api/nota': (b, q, c) => b.guardar(c),
   'POST /api/nota': (b, q, c) => b.crear(c),
   'POST /api/carpeta': (b, q, c) => b.crearCarpeta(c),

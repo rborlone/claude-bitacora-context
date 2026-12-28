@@ -12,6 +12,7 @@ const ESTATICOS = {
   '/app.js': ['web/app.js', JS],
   '/vendor.js': ['web/vendor.js', JS],
   '/enlaces.js': ['web/enlaces.js', JS],
+  '/diferencias.js': ['web/diferencias.js', JS],
   '/tema.js': ['web/tema.js', JS],
   '/estilo.css': ['web/estilo.css', 'text/css; charset=utf-8'],
 };

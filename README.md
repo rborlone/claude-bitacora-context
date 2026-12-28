@@ -125,6 +125,8 @@ Las mismas notas desde cualquier navegador, con login de Google, y sincronizadas
 4. **Ábrela:** `npm run configurar-web -- --google-id <id> --admin tu@correo.cl`. Ese correo queda como administrador general fijo.
 5. **Sincroniza cada equipo:** agrega `"notas_nube": true` en `~/.bitacora/config.json` y abre la app con `npm run notas`.
 
+**Historial** (solo en línea): el botón *Historial* de cada nota muestra quién la cambió, cuándo y qué, y permite restaurar una versión. *Notas borradas*, abajo a la izquierda, permite recuperarlas. Los cambios seguidos de una persona se juntan hasta por 10 minutos; pasados 90 días queda la última versión de cada día. Los cambios que llegan de un computador aparecen con el nombre del equipo. Si una nota pasa a otro proyecto o se borra un proyecto completo, las versiones anteriores las ve solo el administrador general.
+
 **Roles**, que se administran en *Personas y permisos*, en el menú de perfil (arriba a la derecha). Ahí también se cierra la sesión y se elige el tema de día o de noche:
 
 | | Administrador general | Administrador del proyecto | Editor |
@@ -252,6 +254,7 @@ quedan en la misma carpeta).
 | `notas/boveda.js`, `notas/servidor.js` | Operaciones sobre la carpeta de notas y servidor HTTP local |
 | `notas/sincronizar.js`, `notas/notas-d1.js` | Sincronización de la carpeta y notas en D1 |
 | `nube/web.js`, `nube/acceso.js`, `configurar-web.js` | Worker de la app en línea, login con Google y su despliegue |
+| `notas/historial-d1.js` | Historial de las notas en la nube |
 | `nube/permisos.js` | Roles, permisos y administración de personas |
 | `notas/web/` | Interfaz; `vendor.js` es CodeMirror y markdown-it ya empaquetados (licencias en `LICENCIAS.txt`) |
 | `notas/editor/` | Genera `vendor.js`; solo hace falta para actualizarlo (`npm install && npm run build`) |

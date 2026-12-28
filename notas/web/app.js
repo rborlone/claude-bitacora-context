@@ -1,5 +1,6 @@
 // Interfaz de la app de notas.
 import { crearEditor, MarkdownIt } from './vendor.js';
+import { comparar, resumir } from './diferencias.js';
 import {
   Indice, carpetaDe, esNota, extraerEnlaces, enmascararCodigo, nombreDe, plano, proyectoDe, separarFrontmatter, sinMd, unir,
 } from './enlaces.js';
@@ -175,7 +176,7 @@ function pintarCabecera() {
   $('titulo').value = nota ? sinMd(nombreDe(nota.ruta)) : '';
   $('ubicacion').textContent = nota ? carpetaDe(nota.ruta).replaceAll('/', ' / ') : '';
   document.title = nota ? `${sinMd(nombreDe(nota.ruta))} · Notas` : 'Notas';
-  for (const id of ['titulo', 'mover', 'borrar']) $(id).disabled = !nota;
+  for (const id of ['titulo', 'mover', 'borrar', 'ver-historial']) $(id).disabled = !nota;
 }
 
 // Abre el destino de un enlace; si no existe, crea la nota.
@@ -348,6 +349,8 @@ async function cargarArbol() {
   $('proyecto').title = arbol.ruta;
   if (arbol.enLinea) {
     $('nuevo-proyecto').hidden = !arbol.yo.general;
+    $('ver-historial').hidden = $('pie').hidden = false;
+    if (!$('pie').children.length) $('pie').append(el('button', { onclick: intentar(abrirBorradas) }, 'Notas borradas'));
   }
   pintarPerfil();
   const suyos = proyectos();
@@ -628,7 +631,7 @@ for (const [boton, clase] of [['ver-lateral', 'sin-lateral'], ['ver-panel', 'sin
   $(boton).onclick = () => { memoria.guardar(clase, document.body.classList.toggle(clase)); editor.remedir(); };
 }
 addEventListener('keydown', e => {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || $('pregunta').open || $('personas').open) return;
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || ['pregunta', 'personas', 'historial'].some(id => $(id).open)) return;
   const k = e.key.toLowerCase();
   if (k === 'k') { e.preventDefault(); if (!$('rapido').open) { $('rapido-texto').value = ''; elegida = 0; enTodos = false; pintarAlcance(); pintarRapido(); $('rapido').showModal(); } }
   if (k === 's') { e.preventDefault(); guardar(); }
@@ -666,6 +669,83 @@ async function sincronizar() {
 }
 (function repetir() { setTimeout(async () => { await sincronizar(); repetir(); }, arbol.enLinea ? 10_000 : 4000); })();
 setTimeout(sincronizar, 800);
+
+// --- historial (solo en línea) ---
+const ACCIONES = {
+  previa: 'Como estaba antes', crear: 'Creó la nota', editar: 'Editó', enlaces: 'Se corrigieron enlaces al mover otra nota', restaurar: 'Restauró una versión',
+  borrar: 'Borró la nota', mover: 'Movió la nota',
+};
+const fecha = iso => new Date(iso).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' });
+const quien = a => (!a ? 'Sin registro de quién' : a.startsWith('equipo:') ? `Desde el computador ${a.slice(7)}`.trim() : a === arbol.yo.correo ? 'Tú' : a);
+let elegidaV = null, turnoV = 0; // { ruta, vigente, id, texto, anterior }
+
+async function abrirHistorial(ruta) {
+  if (nota?.ruta === ruta && !await guardarTodo()) return;
+  const { versiones } = await api('GET', `/api/historial?ruta=${q(ruta)}`);
+  const vigente = nota?.ruta === ruta ? nota.version : null;
+  elegidaV = null; turnoV++;
+  $('historial-titulo').textContent = `Historial de ${sinMd(ruta).replaceAll('/', ' / ')}`;
+  $('historial-error').textContent = '';
+  $('restaurar').hidden = $('historial-completo').hidden = true;
+  $('diferencias').replaceChildren();
+  $('versiones').replaceChildren(...(versiones.length ? versiones.map(v => {
+    const datos = [ACCIONES[v.accion] + (v.detalle ? ` desde ${sinMd(v.detalle).replaceAll('/', ' / ')}` : ''), el('small', {}, quien(v.autor)), el('small', {}, fecha(v.hasta))];
+    return v.conTexto ? el('button', { className: 'fila', onclick: e => elegirVersion(ruta, vigente, v.id, e.currentTarget) }, ...datos) : el('div', { className: 'suceso' }, ...datos);
+  }) : [el('p', { className: 'nada' }, 'Todavía no hay cambios registrados. El historial empieza con la próxima edición.')]));
+  if (!$('historial').open) $('historial').showModal();
+  $('versiones').scrollTop = 0;
+  $('versiones').querySelector('button')?.click();
+}
+async function elegirVersion(ruta, vigente, id, boton) {
+  const mio = ++turnoV;
+  for (const b of $('versiones').querySelectorAll('button')) { b.classList.toggle('actual', b === boton); b.setAttribute('aria-pressed', b === boton); }
+  $('historial-error').textContent = '';
+  try {
+    const v = await api('GET', `/api/version?ruta=${q(ruta)}&id=${id}`);
+    if (mio !== turnoV) return;
+    elegidaV = { ...v, ruta, vigente };
+    $('historial-completo').hidden = false;
+    // La primera de la lista ya es la vigente, salvo que la nota esté borrada.
+    $('restaurar').hidden = !!vigente && boton === $('versiones').querySelector('button');
+    pintarVersion();
+  } catch (e) { if (mio === turnoV) $('historial-error').textContent = e.message; }
+}
+function pintarVersion() {
+  const { texto, anterior } = elegidaV;
+  const difs = comparar(anterior ?? '', texto);
+  const lineas = $('ver-completa').checked ? difs.filter(d => d.tipo !== '-').map(d => ({ ...d, tipo: '=' })) : anterior === null ? difs : resumir(difs);
+  const sinCambios = !$('ver-completa').checked && !difs.some(d => d.tipo !== '=');
+  $('diferencias').replaceChildren(...(!texto && !anterior ? [el('div', { className: 'nada' }, 'La nota estaba vacía')]
+    : sinCambios ? [el('div', { className: 'nada' }, 'El texto es igual al de la versión anterior')]
+    : lineas.map(d => (d.tipo === '…' ? el('div', { className: 'salto' }, `… ${d.lineas} ${d.lineas === 1 ? 'línea igual' : 'líneas iguales'}`)
+      : el('div', { className: { '+': 'mas', '-': 'menos', '=': '' }[d.tipo] }, `${d.tipo === '=' ? ' ' : d.tipo} ${d.texto}`)))));
+  $('diferencias').scrollTop = 0;
+}
+$('ver-completa').addEventListener('change', () => { if (elegidaV) pintarVersion(); });
+$('ver-historial').onclick = intentar(() => nota && abrirHistorial(nota.ruta));
+$('historial-cerrar').onclick = () => $('historial').close();
+$('restaurar').onclick = async () => {
+  const { ruta, id, vigente } = elegidaV;
+  $('restaurar').disabled = true;
+  try {
+    await api('POST', '/api/restaurar', { ruta, id, version: vigente });
+    $('historial').close();
+    await intentar(async () => { await cargarArbol(); if (nota?.ruta === ruta) await mostrar(ruta); else await abrir(ruta); })();
+    estado('Versión restaurada');
+  } catch (e) { $('historial-error').textContent = e.message; }
+  finally { $('restaurar').disabled = false; }
+};
+async function abrirBorradas() {
+  const lista = await api('GET', '/api/borradas');
+  elegidaV = null; turnoV++;
+  $('historial-titulo').textContent = 'Notas borradas';
+  $('historial-error').textContent = '';
+  $('restaurar').hidden = $('historial-completo').hidden = true;
+  $('versiones').replaceChildren(...lista.map(b => el('button', { className: 'fila', onclick: () => abrirHistorial(b.ruta).catch(e => { $('historial-error').textContent = e.message; }) },
+    sinMd(b.ruta).replaceAll('/', ' / '), el('small', {}, quien(b.autor)), el('small', {}, fecha(b.hasta)))));
+  $('diferencias').replaceChildren(el('div', { className: 'nada' }, lista.length ? 'Elige una nota para ver sus versiones y recuperarla.' : 'No hay notas borradas.'));
+  $('historial').showModal();
+}
 
 // --- perfil y apariencia ---
 function pintarPerfil() {

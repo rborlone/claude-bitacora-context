@@ -4,7 +4,10 @@
 import {
   conSaltosDe, enProyecto, falla, leerConsulta, lineaDe, ordenar, puntosDeRuta, resultado, tieneEtiquetas, validarNombre, validarProyecto, validarRuta,
 } from './comun.js';
-import { Indice, carpetaDe, esNota, extraerEnlaces, extraerEtiquetas, plano, reescribirEnlaces } from './web/enlaces.js';
+import {
+  ESQUEMA_HISTORIAL, anotar, anotarBorrado, anotarEdicion, apartar, asegurar, dentroDe, estas, leerVersion, listarBorradas, listarVersiones, moverHistorial,
+} from './historial-d1.js';
+import { Indice, carpetaDe, esNota, extraerEnlaces, extraerEtiquetas, plano, proyectoDe, reescribirEnlaces } from './web/enlaces.js';
 
 export const ESQUEMA_NOTAS = [
   `CREATE TABLE IF NOT EXISTS notas_archivos (
@@ -14,6 +17,7 @@ export const ESQUEMA_NOTAS = [
   // Dos notas que solo se distinguen por mayúsculas chocarían en macOS y Windows.
   'CREATE UNIQUE INDEX IF NOT EXISTS notas_clave ON notas_archivos (clave) WHERE borrada = 0',
   'CREATE INDEX IF NOT EXISTS notas_rev ON notas_archivos (rev)',
+  ...ESQUEMA_HISTORIAL,
 ];
 
 const MAX_BYTES = 900_000; // una fila de D1 admite 2 MB y guarda el texto dos veces (tal cual y sin tildes)
@@ -35,14 +39,15 @@ async function filaDe(ruta, texto) {
 const viva = async (ad, ruta) => (await ad.todos('SELECT texto, version FROM notas_archivos WHERE ruta = ? AND borrada = 0 AND tipo = ?', [ruta, 'nota']))[0];
 
 // Crea una fila; si había una borrada con esa ruta, la reemplaza. Devuelve false si ya existe una viva.
-async function insertar(ad, f) {
+async function insertar(ad, f, { autor, accion = 'crear' }) {
+  const cual = estas([f.ruta]);
   try {
-    const [{ filas }] = await ad.lote([{
+    const [, { filas }] = await ad.lote([asegurar(cual), {
       sql: `INSERT INTO notas_archivos (ruta, ${DATOS.join(', ')}, rev) VALUES (?, ${DATOS.map(() => '?').join(', ')}, ${SIGUIENTE})
         ON CONFLICT (ruta) DO UPDATE SET ${DATOS.map(c => `${c} = excluded.${c}`).join(', ')}, rev = excluded.rev, borrada = 0
         WHERE notas_archivos.borrada = 1 RETURNING ruta`,
       args: [f.ruta, ...DATOS.map(c => f[c])],
-    }]);
+    }, anotar(cual, { accion, autor, ahora: f.modificado })]);
     return filas.length > 0;
   } catch (e) { if (/UNIQUE/i.test(e.message)) return false; throw e; }
 }
@@ -57,23 +62,28 @@ async function notasLista(ad) {
 async function notasLeer(ad, { ruta }) { return (await viva(ad, ruta)) ?? null; }
 
 // `base` es la versión que se cree vigente (null = no existe). Repetir la misma escritura no falla.
-async function notasEscribir(ad, { ruta, texto, base = null }) {
+async function escribir(ad, { ruta, texto, base = null }, { autor, accion = 'editar' }) {
   validarRuta(ruta);
   if (!esNota(ruta) || typeof texto !== 'string') falla(400, 'Nota inválida');
   const f = await filaDe(ruta, texto);
-  const ok = base === null ? await insertar(ad, f) : (await ad.lote([{
+  const ok = base === null ? await insertar(ad, f, { autor, accion: accion === 'editar' ? 'crear' : accion }) : (await ad.lote([asegurar(estas([ruta])), {
     sql: `UPDATE notas_archivos SET ${DATOS.map(c => `${c} = ?`).join(', ')}, rev = ${SIGUIENTE} WHERE ruta = ? AND borrada = 0 AND version = ? RETURNING ruta`,
     args: [...DATOS.map(c => f[c]), ruta, base],
-  }]))[0].filas.length > 0;
+  }, ...(accion === 'editar' ? anotarEdicion(f, { autor, ahora: f.modificado }) : [anotar(estas([ruta]), { accion, autor, ahora: f.modificado })])]))[1].filas.length > 0;
   if (!ok && (await viva(ad, ruta))?.version !== f.version) falla(409, base === null ? `Ya existe: ${ruta}` : 'La nota cambió desde que la abriste');
   return { version: f.version };
 }
 
-async function notasBorrar(ad, { ruta, base }) {
-  const [{ filas }] = await ad.lote([{
+// Lo que llega de un equipo no trae la persona, solo el nombre del equipo.
+const autorEquipo = equipo => `equipo:${String(equipo ?? '').slice(0, 60)}`;
+const notasEscribir = (ad, { equipo, ...n }) => escribir(ad, n, { autor: autorEquipo(equipo) });
+
+async function notasBorrar(ad, { ruta, base, equipo }) {
+  const ahora = new Date().toISOString(), cual = estas([ruta]);
+  const [, { filas }] = await ad.lote([asegurar(cual), {
     sql: `UPDATE notas_archivos SET borrada = 1, modificado = ?, rev = ${SIGUIENTE} WHERE ruta = ? AND borrada = 0 AND version = ? RETURNING ruta`,
-    args: [new Date().toISOString(), ruta, base],
-  }]);
+    args: [ahora, ruta, base],
+  }, anotarBorrado(cual, { autor: autorEquipo(equipo), ahora })]);
   if (!filas.length && await viva(ad, ruta)) falla(409, 'La nota cambió desde que la abriste');
   return true;
 }
@@ -82,7 +92,8 @@ export const OPERACIONES_NOTAS = { notasRevision, notasLista, notasLeer, notasEs
 
 // --- la app en línea ---
 // `ve(ruta)` dice qué puede ver la persona; lo demás es como si no existiera. Quien llama comprueba las rutas que recibe.
-export function bovedaD1(ad, { ve = () => true } = {}) {
+// `autor` queda en el historial, y `todo` permite ver las versiones apartadas (historial-d1.js).
+export function bovedaD1(ad, { ve = () => true, autor = '', todo = true } = {}) {
   const todas = columnas => ad.todos(`SELECT ruta, tipo, ${columnas} FROM notas_archivos WHERE borrada = 0`);
   const vivas = async columnas => (await todas(columnas)).filter(f => ve(f.ruta) || (f.tipo === 'carpeta' && ve(`${f.ruta}/`)));
   const existe = (filas, ruta) => filas.some(f => claveDe(f.ruta) === claveDe(ruta) || claveDe(f.ruta).startsWith(`${claveDe(ruta)}/`));
@@ -125,7 +136,7 @@ export function bovedaD1(ad, { ve = () => true } = {}) {
       if (!previo) falla(404, `No existe la nota: ${ruta}`);
       if (previo.version !== version) falla(409, 'La nota cambió desde que la abriste');
       const final = conSaltosDe(previo.texto, texto);
-      return final === previo.texto ? { version } : notasEscribir(ad, { ruta, texto: final, base: version });
+      return final === previo.texto ? { version } : escribir(ad, { ruta, texto: final, base: version }, { autor });
     },
 
     async crear({ ruta, texto = '' }) {
@@ -133,20 +144,22 @@ export function bovedaD1(ad, { ve = () => true } = {}) {
       if (!esNota(ruta ?? '')) ruta = `${ruta ?? ''}.md`;
       validarNombre(ruta);
       const f = await filaDe(ruta, texto);
-      if (!await insertar(ad, f)) falla(409, `Ya existe: ${ruta}`);
+      if (!await insertar(ad, f, { autor })) falla(409, `Ya existe: ${ruta}`);
       return { ruta, version: f.version };
     },
 
     async crearCarpeta({ ruta }) {
       validarNombre(ruta);
       if (existe(await vivas('version'), ruta)) falla(409, `Ya existe: ${ruta}`);
-      if (!await insertar(ad, { ...await filaDe(ruta, ''), tipo: 'carpeta' })) falla(409, `Ya existe: ${ruta}`);
+      if (!await insertar(ad, { ...await filaDe(ruta, ''), tipo: 'carpeta' }, { autor })) falla(409, `Ya existe: ${ruta}`);
       return { ruta };
     },
 
     async crearProyecto({ nombre }) {
       validarProyecto(nombre);
+      const inicio = new Date().toISOString();
       await boveda.crearCarpeta({ ruta: nombre });
+      await ad.lote([apartar(nombre, inicio)]); // por si hubo otro proyecto con el mismo nombre
       return { nombre, ...await boveda.crear({ ruta: `${nombre}/Inicio.md`, texto: `# ${nombre}\n\n` }) };
     },
 
@@ -169,7 +182,7 @@ export function bovedaD1(ad, { ve = () => true } = {}) {
       // ve se trata como inexistente: corregirlo escribiría en su nota el nombre de un proyecto ajeno.
       const indices = rutas => [new Indice(rutas), new Indice(rutas.map(nueva))];
       const completos = indices(rutasDe(filas)), propios = indices(rutasDe(filas).filter(ve));
-      const corregidas = [];
+      const corregidas = [], conEnlaces = [];
       for (const f of filas) {
         const origen = nueva(f.ruta);
         const [antes, despues] = ve(f.ruta) ? propios : completos;
@@ -180,16 +193,20 @@ export function bovedaD1(ad, { ve = () => true } = {}) {
         if (!revisar) continue;
         const { texto } = await viva(ad, f.ruta);
         const corregido = reescribirEnlaces(texto, f.ruta, antes, despues, nueva);
-        if (corregido !== texto) corregidas.push(await filaDe(origen, corregido));
+        if (corregido !== texto) { corregidas.push(await filaDe(origen, corregido)); conEnlaces.push(f.ruta); }
       }
 
       // Todo o nada: si algo cambió desde que se leyó, la primera sentencia falla y se deshace el lote completo.
       const ahora = new Date().toISOString();
       const pares = JSON.stringify(suyas.map(f => [f.ruta, nueva(f.ruta), claveDe(nueva(f.ruta)), plano(nueva(f.ruta))]));
+      const notas = suyas.filter(f => f.tipo === 'nota').map(f => [f.ruta, nueva(f.ruta)]);
+      const renombraProyecto = !nota && !desde.includes('/') && !hacia.includes('/');
+      const cruza = !renombraProyecto && (nota ? proyectoDe(desde) !== proyectoDe(hacia) : proyectoDe(`${desde}/x`) !== proyectoDe(`${hacia}/x`));
       const copiadas = ['tipo', 'texto', 'plano', 'version', 'enlaces', 'etiquetas'];
       try {
         await ad.lote([
           { sql: "SELECT json(CASE WHEN COALESCE(MAX(rev), 0) = ? THEN '1' ELSE 'cambio' END) AS ok FROM notas_archivos", args: [rev] },
+          asegurar(estas([...notas.map(n => n[0]), ...conEnlaces])),
           { sql: `UPDATE notas_archivos SET borrada = 1, modificado = ?, rev = ? WHERE borrada = 0
               AND ruta IN (SELECT json_extract(value, '$[0]') FROM json_each(?))`, args: [ahora, rev + 1, pares] },
           { sql: `INSERT INTO notas_archivos (ruta, clave, ruta_plana, ${copiadas.join(', ')}, modificado, rev)
@@ -199,10 +216,13 @@ export function bovedaD1(ad, { ve = () => true } = {}) {
               ON CONFLICT (ruta) DO UPDATE SET clave = excluded.clave, ruta_plana = excluded.ruta_plana,
                 ${copiadas.map(c => `${c} = excluded.${c}`).join(', ')}, modificado = excluded.modificado, rev = excluded.rev, borrada = 0`,
           args: [ahora, rev + 1, pares] },
+          ...(renombraProyecto ? [apartar(hacia)] : []),
+          ...moverHistorial({ desde, hacia, notas, cruza, autor, ahora }),
           ...corregidas.map(f => ({
             sql: `UPDATE notas_archivos SET ${DATOS.map(c => `${c} = ?`).join(', ')}, rev = ? WHERE ruta = ?`,
             args: [...DATOS.map(c => f[c]), rev + 1, f.ruta],
           })),
+          anotar(estas(corregidas.map(f => f.ruta)), { accion: 'enlaces', autor, ahora }),
           ...ademas,
         ]);
       } catch (e) {
@@ -214,13 +234,34 @@ export function bovedaD1(ad, { ve = () => true } = {}) {
 
     async borrar({ ruta }) {
       validarRuta(ruta);
-      const [{ filas }] = await ad.lote([{
+      const ahora = new Date().toISOString(), cuales = dentroDe(ruta);
+      const [, { filas }] = await ad.lote([asegurar(cuales), {
         sql: `UPDATE notas_archivos SET borrada = 1, modificado = ?, rev = ${SIGUIENTE}
           WHERE borrada = 0 AND (ruta = ? OR substr(ruta, 1, length(?)) = ?) RETURNING ruta`,
-        args: [new Date().toISOString(), ruta, `${ruta}/`, `${ruta}/`],
-      }]);
+        args: [ahora, ruta, `${ruta}/`, `${ruta}/`],
+      }, anotarBorrado(cuales, { autor, ahora }), ...(ruta.includes('/') ? [] : [apartar(ruta)])]);
       if (!filas.length) falla(404, `No existe: ${ruta}`);
-      return { mensaje: 'Se borró. Al sincronizar, tu equipo guarda una copia en la carpeta .papelera.' };
+      return { mensaje: 'Se borró. Puedes recuperarla en "Notas borradas".' };
+    },
+
+    async historial(ruta) {
+      validarRuta(ruta);
+      const versiones = await listarVersiones(ad, ruta, todo);
+      // De dónde vino, solo si la persona puede ver ese lugar.
+      return { ruta, versiones: versiones.map(v => ({ ...v, conTexto: !!v.conTexto, detalle: v.detalle && ve(v.detalle) ? v.detalle : null })) };
+    },
+    async version(ruta, id) {
+      validarRuta(ruta);
+      return await leerVersion(ad, ruta, Number(id) || 0, todo) ?? falla(404, 'Esa versión ya no está en el historial');
+    },
+    async borradas() { return (await listarBorradas(ad, todo)).filter(b => ve(b.ruta)).slice(0, 300); },
+
+    // Vuelve a una versión creando una nueva. `version` es la vigente, o null si la nota está borrada.
+    async restaurar({ ruta, id, version = null }) {
+      const { texto } = await boveda.version(ruta, id);
+      const previo = await viva(ad, ruta);
+      if ((previo?.version ?? null) !== version) falla(409, 'La nota cambió desde que abriste el historial');
+      return { ruta, ...previo?.texto === texto ? { version } : await escribir(ad, { ruta, texto, base: version }, { autor, accion: 'restaurar' }) };
     },
 
     async buscar({ consulta, proyecto, limite = 50 }) {

@@ -40,6 +40,7 @@
     </div>
     <button id="mover" title="Mover a otra carpeta">Mover</button>
     <button id="borrar" title="Enviar a la papelera">Borrar</button>
+    <button id="ver-historial" title="Quién cambió la nota y versiones anteriores" hidden>Historial</button>
     <button id="ver-panel" title="Mostrar u ocultar enlaces e índice">Enlaces</button>
     <button id="perfil" popovertarget="perfil-menu" title="Perfil y apariencia" aria-label="Perfil y apariencia">☼</button>
     <div id="perfil-menu" popover aria-label="Perfil y apariencia">
@@ -83,6 +84,18 @@
     <p id="pregunta-error" role="alert"></p>
     <menu><button type="button" id="pregunta-no">Cancelar</button><button id="pregunta-si" class="principal">Aceptar</button></menu>
   </form>
+</dialog>
+<dialog id="historial" aria-labelledby="historial-titulo">
+  <h2 id="historial-titulo"></h2>
+  <p id="historial-error" role="alert"></p>
+  <div id="historial-cuerpo">
+    <div id="versiones" aria-label="Versiones"></div>
+    <div id="diferencias" tabindex="0" aria-label="Cambios de la versión"></div>
+  </div>
+  <menu>
+    <label id="historial-completo"><input type="checkbox" id="ver-completa"> Ver el texto completo</label>
+    <button type="button" id="historial-cerrar">Cerrar</button><button type="button" id="restaurar" class="principal">Restaurar esta versión</button>
+  </menu>
 </dialog>
 <dialog id="personas" aria-labelledby="personas-titulo">
   <h2 id="personas-titulo">Personas</h2>

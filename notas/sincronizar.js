@@ -33,7 +33,7 @@ export function crearSincronizador({ db, boveda, nube, tieneSecretos = () => fal
     async function subir(ruta, disco, baseNube) {
       const { texto, version } = boveda.leerTexto(disco.ruta);
       if (tieneSecretos(texto)) { r.avisos.push(`${ruta}: no se subió porque parece tener una contraseña o clave`); return; }
-      fijar(ruta, (await nube.notasEscribir({ ruta, texto, base: baseNube })).version);
+      fijar(ruta, (await nube.notasEscribir({ ruta, texto, base: baseNube, equipo })).version);
       r.subidas++;
       return version;
     }
@@ -55,7 +55,7 @@ export function crearSincronizador({ db, boveda, nube, tieneSecretos = () => fal
       if (!disco) {
         if (b !== enLinea) return bajar(ruta); // nueva en la nube, o editada allá y borrada aquí: gana la edición
         if (frenar) return;
-        await nube.notasBorrar({ ruta, base: enLinea });
+        await nube.notasBorrar({ ruta, base: enLinea, equipo });
         fijar(ruta, null);
         r.borradas++;
         return;

@@ -36,7 +36,7 @@ const nfc = r => (typeof r === 'string' ? r.normalize('NFC') : r);
 // Las operaciones sobre notas, limitadas a lo que la persona puede ver y tocar.
 export function bovedaPara(ad, persona) {
   const ve = ruta => persona.general || (ruta.includes('/') && Object.hasOwn(persona.roles, proyectoDe(ruta)));
-  const b = bovedaD1(ad, { ve });
+  const b = bovedaD1(ad, { ve, autor: persona.correo, todo: persona.general });
   // La respuesta es la misma exista o no la nota, para no revelar nada de otros proyectos. Lo que está en la raíz
   // (los proyectos mismos y las notas sueltas) es solo del administrador general.
   const exigir = ruta => { validarRuta(ruta); if (!ve(ruta)) falla(403, NEGADO); return ruta; };
@@ -50,6 +50,10 @@ export function bovedaPara(ad, persona) {
     async revision() { return `${await b.revision()}|${huella(persona)}`; },
     leer: ruta => b.leer(exigir(nfc(ruta))),
     buscar: c => b.buscar(c),
+    historial: ruta => b.historial(exigir(nfc(ruta))),
+    version: (ruta, id) => b.version(exigir(nfc(ruta)), id),
+    borradas: () => b.borradas(),
+    restaurar: c => b.restaurar({ ...c, ruta: exigir(nfc(c.ruta)) }),
     guardar: c => b.guardar({ ...c, ruta: exigir(nfc(c.ruta)) }),
     crear: c => b.crear({ ...c, ruta: exigir(nfc(c.ruta)) }),
     crearCarpeta: c => b.crearCarpeta({ ruta: exigir(nfc(c.ruta)) }),

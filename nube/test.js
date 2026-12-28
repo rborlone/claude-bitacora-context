@@ -280,12 +280,93 @@ await estados(ana, [[200, 'GET', '/api/nota?ruta=Secreto/Plan.md'], [400, 'POST'
 await estados(jefa, [[200, 'POST', '/api/quitar-persona', { correo: 'ana@x.cl' }]]);
 await estados(ana, [[401, 'GET', '/api/arbol']]);
 
+// --- historial ---
+const pasar = min => remota.exec(`UPDATE notas_historial SET desde = strftime('%Y-%m-%dT%H:%M:%fZ', desde, '-${min} minutes'), hasta = strftime('%Y-%m-%dT%H:%M:%fZ', hasta, '-${min} minutes')`);
+const historial = async (n, ruta) => (await n.api('GET', `/api/historial?ruta=${encodeURIComponent(ruta)}`)).versiones;
+const resumen = async (n, ruta) => (await historial(n, ruta)).map(v => `${v.accion}:${v.autor}`);
+const editar = async (n, ruta, texto) => { const v = await n.api('GET', `/api/nota?ruta=${encodeURIComponent(ruta)}`); assert.equal((await n.api('PUT', '/api/nota', { ruta, texto, version: v.version })).estado, 200); };
+for (const nombre of ['H', 'Otro']) await jefa.api('POST', '/api/proyecto', { nombre });
+for (const [correo, proyecto] of [['eva@x.cl', 'H'], ['ana@x.cl', 'Otro']]) await jefa.api('POST', '/api/permiso', { correo, proyecto, rol: 'editor' });
+await ana.entrar('ana@x.cl'); await eva.entrar('eva@x.cl');
+await nota('H/N.md', 'uno');
+await editar(jefa, 'H/N.md', 'uno dos');
+assert.deepEqual(await resumen(eva, 'H/N.md'), ['crear:jefa@x.cl'], 'lo seguido de una persona se junta');
+await editar(eva, 'H/N.md', 'uno dos tres');
+await editar(eva, 'H/N.md', `largo ${'x'.repeat(500)}`);
+await editar(eva, 'H/N.md', 'x');
+assert.deepEqual(await resumen(eva, 'H/N.md'), ['editar:eva@x.cl', 'editar:eva@x.cl', 'crear:jefa@x.cl'], 'borrar buena parte del texto deja una versión aparte');
+pasar(11);
+await editar(eva, 'H/N.md', 'x y');
+assert.equal((await historial(eva, 'H/N.md')).length, 4, 'a los 10 minutos empieza otra');
+const vs = await historial(eva, 'H/N.md');
+const conLargo = await eva.api('GET', `/api/version?ruta=H/N.md&id=${vs[2].id}`);
+assert.ok(conLargo.texto.startsWith('largo')); assert.equal(conLargo.anterior, 'uno dos');
+// Un guardado con conflicto no deja rastro.
+await estados(eva, [[409, 'PUT', '/api/nota', { ruta: 'H/N.md', texto: 'z', version: 'vieja' }], [409, 'POST', '/api/nota', { ruta: 'H/N.md', texto: 'z' }],
+  [409, 'POST', '/api/restaurar', { ruta: 'H/N.md', id: vs[2].id, version: 'vieja' }], [404, 'POST', '/api/restaurar', { ruta: 'H/N.md', id: 'x', version: null }]]);
+assert.equal((await historial(eva, 'H/N.md')).length, 4);
+let vig = (await eva.api('GET', '/api/nota?ruta=H/N.md')).version;
+await estados(eva, [[200, 'POST', '/api/restaurar', { ruta: 'H/N.md', id: vs[2].id, version: vig }]]);
+assert.ok((await eva.api('GET', '/api/nota?ruta=H/N.md')).texto.startsWith('largo'));
+assert.equal((await resumen(eva, 'H/N.md'))[0], 'restaurar:eva@x.cl');
+// Nadie llega por el historial a lo que no ve, ni usando el id de otra nota.
+const idH = vs[2].id;
+await estados(ana, [[403, 'GET', '/api/historial?ruta=H/N.md'], [403, 'GET', `/api/version?ruta=H/N.md&id=${idH}`], [404, 'GET', `/api/version?ruta=Otro/Inicio.md&id=${idH}`],
+  [403, 'POST', '/api/restaurar', { ruta: 'H/N.md', id: idH, version: null }], [404, 'POST', '/api/restaurar', { ruta: 'Otro/Nueva.md', id: idH, version: null }]]);
+await estados(new Navegador(), [[401, 'GET', '/api/historial?ruta=H/N.md'], [401, 'GET', '/api/borradas']]);
+// Borrar y recuperar.
+await estados(eva, [[200, 'POST', '/api/borrar', { ruta: 'H/N.md' }]]);
+assert.deepEqual((await eva.api('GET', '/api/borradas')).lista.map(b => [b.ruta, b.autor]), [['H/N.md', 'eva@x.cl']]);
+assert.deepEqual((await ana.api('GET', '/api/borradas')).lista, []);
+await estados(eva, [[200, 'POST', '/api/restaurar', { ruta: 'H/N.md', id: idH, version: null }]]);
+assert.deepEqual((await eva.api('GET', '/api/borradas')).lista, []);
+assert.deepEqual((await resumen(eva, 'H/N.md')).slice(0, 2), ['restaurar:eva@x.cl', 'borrar:eva@x.cl']);
+// Al mover dentro del proyecto, el historial sigue a la nota; a otro proyecto, lo anterior queda para la administradora.
+let cuantas = (await historial(eva, 'H/N.md')).length;
+await estados(eva, [[200, 'POST', '/api/mover', { desde: 'H/N.md', hacia: 'H/sub/M.md' }]]);
+let vh = await historial(eva, 'H/sub/M.md');
+assert.deepEqual([vh.length, vh[0].accion, vh[0].detalle], [cuantas + 1, 'mover', 'H/N.md']);
+await jefa.api('POST', '/api/nota', { ruta: 'H/sub/Vieja.md', texto: 'reservado' }); await jefa.api('POST', '/api/borrar', { ruta: 'H/sub/Vieja.md' });
+await estados(jefa, [[200, 'POST', '/api/mover', { desde: 'H/sub', hacia: 'Otro/sub' }]]);
+vh = await historial(ana, 'Otro/sub/M.md');
+assert.deepEqual([vh.length, vh[0].accion, vh[0].detalle, vh[0].conTexto], [1, 'mover', null, true]);
+assert.equal((await ana.api('GET', `/api/version?ruta=Otro/sub/M.md&id=${vh[0].id}`)).anterior, null);
+await estados(ana, [[404, 'GET', `/api/version?ruta=Otro/sub/M.md&id=${idH}`]]);
+assert.deepEqual((await ana.api('GET', '/api/borradas')).lista, []);
+assert.equal((await historial(jefa, 'Otro/sub/M.md')).length, cuantas + 2);
+// El historial también sigue al proyecto; si se borra y se crea otro igual, lo anterior no lo ven sus editores.
+await editar(ana, 'Otro/Inicio.md', 'plan reservado');
+await estados(jefa, [[200, 'POST', '/api/mover', { desde: 'Otro', hacia: 'Nuevo' }]]);
+assert.deepEqual((await resumen(ana, 'Nuevo/Inicio.md')), ['mover:jefa@x.cl', 'editar:ana@x.cl', 'crear:jefa@x.cl']);
+await estados(jefa, [[200, 'POST', '/api/borrar', { ruta: 'Nuevo' }], [200, 'POST', '/api/proyecto', { nombre: 'Nuevo' }], [200, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'Nuevo', rol: 'editor' }]]);
+assert.deepEqual(await resumen(eva, 'Nuevo/Inicio.md'), ['crear:jefa@x.cl']);
+assert.deepEqual((await eva.api('GET', '/api/borradas')).lista.filter(b => b.ruta.startsWith('Nuevo/')), []);
+assert.ok((await jefa.api('GET', '/api/borradas')).lista.some(b => b.ruta === 'Nuevo/sub/M.md'));
+// Lo que llega de un equipo, lo anterior al historial y los enlaces corregidos.
+globalThis.fetch = fetchReal;
+await nube.notasEscribir({ ruta: 'H/E.md', texto: 'ver [[H/Inicio]]', equipo: 'mac' });
+remota.exec("DELETE FROM notas_historial WHERE ruta = 'H/E.md'");
+await editar(eva, 'H/E.md', 'ver [[H/Inicio]] y más');
+await estados(eva, [[200, 'POST', '/api/mover', { desde: 'H/Inicio.md', hacia: 'H/Portada.md' }]]);
+assert.deepEqual(await resumen(eva, 'H/E.md'), ['enlaces:eva@x.cl', 'editar:eva@x.cl', 'previa:']);
+vig = (await eva.api('GET', '/api/nota?ruta=H/E.md')).version;
+await nube.notasEscribir({ ruta: 'H/E.md', texto: 'del mac', base: vig, equipo: 'mac' });
+await nube.notasEscribir({ ruta: 'H/E.md', texto: 'del mac', base: vig, equipo: 'mac' });
+await nube.notasBorrar({ ruta: 'H/E.md', base: (await eva.api('GET', '/api/nota?ruta=H/E.md')).version, equipo: 'mac' });
+assert.deepEqual((await resumen(eva, 'H/E.md')).slice(0, 3), ['borrar:equipo:mac', 'editar:equipo:mac', 'enlaces:eva@x.cl'], 'repetir una escritura no la duplica');
+// Pasados 90 días queda la última versión de cada día.
+await nota('H/D.md', 'a');
+const vieja = remota.prepare("INSERT INTO notas_historial (ruta, accion, version, texto, autor, desde, hasta) VALUES ('H/D.md', 'editar', ?, ?, 'x', ?, ?)");
+remota.exec("DELETE FROM notas_historial WHERE ruta = 'H/D.md'");
+for (const [v, d] of [['1', '2020-01-01T10:00:00.000Z'], ['2', '2020-01-01T12:00:00.000Z'], ['3', '2020-01-02T10:00:00.000Z']]) vieja.run(v, v, d, d);
+await editar(eva, 'H/D.md', 'b');
+assert.deepEqual(remota.prepare("SELECT texto FROM notas_historial WHERE ruta = 'H/D.md' ORDER BY id").all().map(f => f.texto), ['2', '3', 'a', 'b']);
+
 // Cerrar sesión la invalida de verdad.
 const copia = new Navegador();
 copia.galletas = new Map(jefa.galletas);
 await estados(jefa, [[200, 'POST', '/api/nota', { ruta: 'web.md', texto: 'hola' }], [200, 'POST', '/api/salir', {}]]);
 await estados(copia, [[401, 'GET', '/api/arbol']]);
-globalThis.fetch = fetchReal;
 
 // Lo creado en línea llega al equipo.
 await mac.sinc();

@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Indice, extraerEnlaces, extraerEtiquetas, plano } from './web/enlaces.js';
+import { comparar, resumir } from './web/diferencias.js';
 import { abrirBoveda } from './boveda.js';
 import { iniciarServidor } from './servidor.js';
 
@@ -122,7 +123,7 @@ const pedir = (metodo, ruta, { datos, cabeceras = { 'x-bitacora-token': s.token 
   q.on('error', mal).end(datos && JSON.stringify(datos));
 });
 assert.equal(s.servidor.address().address, '127.0.0.1');
-for (const p of ['/', '/app.js', '/vendor.js', '/enlaces.js', '/tema.js', '/estilo.css']) assert.equal((await pedir('GET', p, { cabeceras: {} })).estado, 200, p);
+for (const p of ['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/tema.js', '/estilo.css']) assert.equal((await pedir('GET', p, { cabeceras: {} })).estado, 200, p);
 assert.match((await pedir('GET', '/')).cabeceras['content-security-policy'], /script-src 'self';/);
 assert.ok(!(await pedir('GET', '/', { cabeceras: {} })).texto.includes(s.token));
 assert.equal((await pedir('GET', '/api/arbol', { cabeceras: {} })).estado, 401);
@@ -136,6 +137,21 @@ assert.equal((await pedir('PUT', '/api/nota', { datos: { ruta: 'web.md', texto: 
 assert.equal((await pedir('POST', '/api/nota')).estado, 400);
 assert.equal((await pedir('GET', '/api/imagen?ruta=proy/foto.png')).cabeceras['content-type'], 'image/png');
 assert.equal((await pedir('GET', '/api/imagen?ruta=web.md')).estado, 415);
+
+// Comparar versiones: lo que queda y lo quitado reconstruye el texto anterior; lo que queda y lo agregado, el nuevo.
+const dif = (a, b) => comparar(a, b).map(d => d.tipo + d.texto).join('|');
+assert.equal(dif('a\nb\nc', 'a\nx\nc\nd'), '=a|-b|+x|=c|+d');
+assert.equal(dif('', 'a'), '+a');
+assert.equal(dif('a\r\nb', 'a\nb'), '=a|=b');
+for (let i = 0; i < 300; i++) {
+  const azar = () => Array.from({ length: 1 + Math.floor(Math.random() * 9) }, () => 'abc'[Math.floor(Math.random() * 3)]).join('\n');
+  const [x, y] = [azar(), azar()], d = comparar(x, y);
+  assert.equal(d.filter(l => l.tipo !== '+').map(l => l.texto).join('\n'), x);
+  assert.equal(d.filter(l => l.tipo !== '-').map(l => l.texto).join('\n'), y);
+}
+const largo = Array.from({ length: 20 }, (_, i) => `l${i}`);
+assert.deepEqual(resumir(comparar(largo.join('\n'), [...largo.slice(0, 10), 'z', ...largo.slice(10)].join('\n'))).map(d => d.lineas ?? d.texto), [7, 'l7', 'l8', 'l9', 'z', 'l10', 'l11', 'l12', 7]);
+
 s.servidor.close();
 rmSync(tmp, { recursive: true });
 console.log('✔ notas: todas las pruebas pasaron');
