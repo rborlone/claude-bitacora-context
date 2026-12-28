@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Notas</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/estilo.css">
+<script src="/tema.js"></script>
+</head>
+<body>
+<aside id="lateral" aria-label="Notas">
+  <header>
+    <select id="proyecto" aria-label="Proyecto"></select>
+    <button id="nuevo-proyecto" title="Nuevo proyecto">+ Proyecto</button>
+  </header>
+  <div id="crear">
+    <button id="nueva-nota" title="Nueva nota">+ Nota</button>
+    <button id="nueva-carpeta" title="Nueva carpeta">+ Carpeta</button>
+  </div>
+  <input id="buscar" type="search" placeholder="Buscar en las notas o #etiqueta" aria-label="Buscar" autocomplete="off">
+  <label class="alcance" id="alcance-buscar" hidden><input type="checkbox" class="en-todos"> Todos los proyectos</label>
+  <nav id="arbol" aria-label="Archivos"></nav>
+  <div id="resultados" hidden></div>
+  <section id="etiquetas" aria-label="Etiquetas"></section>
+  <footer id="pie" hidden></footer>
+</aside>
+
+<main>
+  <header id="barra">
+    <button id="ver-lateral" title="Mostrar u ocultar la lista" aria-label="Mostrar u ocultar la lista">☰</button>
+    <div id="cabeza">
+      <div id="ubicacion"></div>
+      <input id="titulo" aria-label="Título de la nota" spellcheck="false" disabled>
+    </div>
+    <span id="estado" role="status"></span>
+    <div id="modos" role="group" aria-label="Vista">
+      <button data-modo="editar">Editar</button><button data-modo="dividir">Dividir</button><button data-modo="leer">Leer</button>
+    </div>
+    <button id="mover" title="Mover a otra carpeta">Mover</button>
+    <button id="borrar" title="Enviar a la papelera">Borrar</button>
+    <button id="ver-historial" title="Quién cambió la nota y versiones anteriores" hidden>Historial</button>
+    <button id="ver-panel" title="Mostrar u ocultar enlaces e índice">Enlaces</button>
+    <button id="perfil" popovertarget="perfil-menu" title="Perfil y apariencia" aria-label="Perfil y apariencia">☼</button>
+    <div id="perfil-menu" popover aria-label="Perfil y apariencia">
+      <div id="perfil-datos"></div>
+      <div class="perfil-parte">
+        <span id="tema-nombre">Apariencia</span>
+        <div id="temas" role="group" aria-labelledby="tema-nombre">
+          <button data-tema="dia">Día</button><button data-tema="noche">Noche</button><button data-tema="auto" title="Igual que tu equipo">Automático</button>
+        </div>
+      </div>
+      <div id="perfil-acciones" class="perfil-parte" hidden>
+        <button id="ver-personas">Personas y permisos</button>
+        <button id="salir">Cerrar sesión</button>
+      </div>
+    </div>
+  </header>
+  <div id="aviso" role="alert" hidden></div>
+  <div id="zona">
+    <div id="editor"></div>
+    <article id="vista"></article>
+    <div id="vacio"><p>Elige una nota de la lista o presiona <kbd>⌘K</kbd> para abrir o crear una.</p></div>
+  </div>
+</main>
+
+<aside id="panel" aria-label="Enlaces e índice">
+  <h2>Índice</h2><div id="indice"></div>
+  <h2>La enlazan</h2><div id="entrantes"></div>
+  <h2>Enlaza a</h2><div id="salientes"></div>
+</aside>
+
+<dialog id="rapido" aria-label="Abrir o crear una nota">
+  <input id="rapido-texto" placeholder="Abrir o crear una nota…" aria-label="Nombre de la nota" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="rapido-lista">
+  <label class="alcance" id="alcance-rapido" hidden><input type="checkbox" class="en-todos"> Todos los proyectos</label>
+  <ul id="rapido-lista" role="listbox"></ul>
+</dialog>
+
+<dialog id="pregunta">
+  <form method="dialog">
+    <label><span id="pregunta-texto"></span><input id="pregunta-valor" autocomplete="off" spellcheck="false" list="carpetas"></label>
+    <datalist id="carpetas"></datalist>
+    <p id="pregunta-error" role="alert"></p>
+    <menu><button type="button" id="pregunta-no">Cancelar</button><button id="pregunta-si" class="principal">Aceptar</button></menu>
+  </form>
+</dialog>
+<dialog id="historial" aria-labelledby="historial-titulo">
+  <h2 id="historial-titulo"></h2>
+  <p id="historial-error" role="alert"></p>
+  <div id="historial-cuerpo">
+    <div id="versiones" aria-label="Versiones"></div>
+    <div id="diferencias" tabindex="0" aria-label="Cambios de la versión"></div>
+  </div>
+  <menu>
+    <label id="historial-completo"><input type="checkbox" id="ver-completa"> Ver el texto completo</label>
+    <button type="button" id="historial-cerrar">Cerrar</button><button type="button" id="restaurar" class="principal">Restaurar esta versión</button>
+  </menu>
+</dialog>
+<dialog id="personas" aria-labelledby="personas-titulo">
+  <h2 id="personas-titulo">Personas</h2>
+  <p id="personas-ayuda"></p>
+  <div id="personas-lista"></div>
+  <form id="personas-form">
+    <label>Correo de Google<input id="persona-correo" type="email" required autocomplete="off"></label>
+    <label>Rol<select id="persona-rol"></select></label>
+    <label id="persona-donde">Proyecto<select id="persona-proyecto"></select></label>
+    <button class="principal">Dar acceso</button>
+  </form>
+  <p id="personas-error" role="alert"></p>
+  <menu><button type="button" id="personas-cerrar">Cerrar</button></menu>
+</dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

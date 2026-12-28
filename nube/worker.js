@@ -1,6 +1,9 @@
 // Worker de Cloudflare: expone las operaciones de motor.js sobre D1, protegidas con un token.
 // POST /api  { op, args }  con  Authorization: Bearer <TOKEN>  →  { resultado } o { error }
-import { ESQUEMA, OPERACIONES } from '../motor.js';
+import { ESQUEMA, OPERACIONES as OPERACIONES_MOTOR } from '../motor.js';
+import { ESQUEMA_NOTAS, OPERACIONES_NOTAS } from '../notas/notas-d1.js';
+
+const OPERACIONES = { ...OPERACIONES_MOTOR, ...OPERACIONES_NOTAS };
 
 // Adaptador de D1 para motor.js.
 export function adaptadorD1(d1) {
@@ -40,12 +43,12 @@ export default {
 
     try {
       if (!esquemaListo) {
-        await env.DB.batch(ESQUEMA.map(sql => env.DB.prepare(sql)));
+        await env.DB.batch([...ESQUEMA, ...ESQUEMA_NOTAS].map(sql => env.DB.prepare(sql)));
         esquemaListo = true;
       }
       return json({ resultado: await OPERACIONES[op](adaptadorD1(env.DB), args) ?? null });
     } catch (e) {
-      return json({ error: e.message }, 500);
+      return json({ error: e.message }, e.estado || 500);
     }
   },
 };

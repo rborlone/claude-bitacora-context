@@ -1,0 +1,21 @@
+{
+  "name": "bitacora-editor",
+  "private": true,
+  "type": "module",
+  "description": "Empaqueta CodeMirror y markdown-it en notas/web/vendor.js. Solo hace falta para actualizarlos.",
+  "scripts": {
+    "build": "node construir.js"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@lezer/highlight": "^1.2.5",
+    "esbuild": "^0.28.2",
+    "markdown-it": "^15.2.2"
+  }
+}

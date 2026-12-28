@@ -20,6 +20,7 @@ const { filtrarSecretos } = await import('./secretos.js');
 const { raizProyecto, infoProyecto, normalizarRemote, proyectoDesdeTexto, idDeRuta, normalizarIdLegado, rutaDeId } = await import('./proyecto.js');
 const { trocear, tituloDeArchivo, indexarFuente, quitarFuente, listarFuentes } = await import('./documentos.js');
 const { clienteNube } = await import('./nube.js');
+const { d1Falso } = await import('./nube/d1-falso.js');
 const worker = (await import('./nube/worker.js')).default;
 
 // --- consulta FTS ---
@@ -189,22 +190,6 @@ assert.equal(quitarFuente(db, wiki), 1);
 assert.equal(listarFuentes(db).length, 0);
 
 // --- nube: el Worker real sobre un D1 falso, servido por HTTP ---
-function d1Falso(base) {
-  const lee = sql => /^\s*(SELECT|WITH)\b|\bRETURNING\b/i.test(sql);
-  const ejecutar = (sql, args) => {
-    const st = base.prepare(sql);
-    return lee(sql) ? { results: st.all(...args), meta: { changes: 0 } } : { results: [], meta: { changes: Number(st.run(...args).changes) } };
-  };
-  const sentencia = (sql, args = []) => ({ sql, args, bind: (...a) => sentencia(sql, a), all: async () => ejecutar(sql, args) });
-  return {
-    prepare: sql => sentencia(sql),
-    async batch(sts) {
-      base.exec('BEGIN');
-      try { const rs = sts.map(x => ejecutar(x.sql, x.args)); base.exec('COMMIT'); return rs; }
-      catch (e) { base.exec('ROLLBACK'); throw e; }
-    },
-  };
-}
 const TOKEN = 'a'.repeat(64);
 const env = { DB: d1Falso(new DatabaseSync(':memory:')), TOKEN };
 const servidor = createServer(async (req, res) => {

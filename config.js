@@ -2,6 +2,9 @@
 //   { "modo": "local" | "nube", "url": "https://bitacora.<cuenta>.workers.dev", "token": "…", "historial": "nube" | "local" }
 // - modo: dónde viven los proyectos que no tienen un modo propio (por defecto "local").
 // - historial: con "local", las conversaciones quedan siempre en la máquina y a la nube suben solo las memorias.
+// - notas: carpeta de la app de notas (por defecto ~/Bitacora).
+// - notas_nube: con true, la app de notas sincroniza esa carpeta con la nube (por defecto false).
+// - notas_filtrar_secretos: con false, también sube las notas que parecen tener contraseñas o claves.
 // El token nunca se imprime ni se devuelve a Claude.
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -27,6 +30,9 @@ export function leerConfig(ruta = RUTA_CONFIG) {
     modo: (e.BITACORA_MODO || c.modo) === 'nube' ? 'nube' : 'local',
     url: (e.BITACORA_URL || c.url || '').replace(/\/+$/, ''),
     token: e.BITACORA_TOKEN || c.token || '',
+    notasNube: c.notas_nube === true,
+    notasFiltrarSecretos: c.notas_filtrar_secretos !== false,
+    notas: e.BITACORA_NOTAS || c.notas || '',
     historial: (e.BITACORA_HISTORIAL || c.historial) === 'local' ? 'local' : 'nube',
   };
 }
