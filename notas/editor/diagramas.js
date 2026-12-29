@@ -1,9 +1,9 @@
 // Diagramas de las notas: Mermaid y modelos de base de datos en DBML. Es pesado: la app lo carga solo si la nota tiene alguno.
 import mermaid from 'mermaid';
 import { Compiler, DEFAULT_ENTRY, MemoryProjectLayout } from '@dbml/parse';
-import { modeloAMermaid } from './modelo.js';
+import { dibujarModelo } from './modelo.js';
 
-export function dbmlAMermaid(texto) {
+export function dibujarDbml(texto, opciones) {
   const archivos = new MemoryProjectLayout();
   archivos.setSource(DEFAULT_ENTRY, texto);
   const r = new Compiler(archivos).interpretFile(DEFAULT_ENTRY);
@@ -14,16 +14,16 @@ export function dbmlAMermaid(texto) {
   }
   const db = r.getValue();
   if (!db?.tables.length) throw new Error('El modelo no tiene tablas');
-  return modeloAMermaid(db);
+  return dibujarModelo(db, opciones);
 }
 
 let numero = 0, fila = Promise.resolve();
 // tipo: 'mermaid' o 'dbml'. Devuelve el SVG como texto; quien lo use debe mostrarlo como imagen, para que nada de adentro se ejecute.
 export function dibujar(tipo, texto, { oscuro = false } = {}) {
   const tarea = fila.then(async () => { // de a uno: la configuración es global
-    const codigo = tipo === 'dbml' ? dbmlAMermaid(texto) : texto;
+    if (tipo === 'dbml') return dibujarDbml(texto, { oscuro });
     mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, theme: oscuro ? 'dark' : 'default', fontFamily: 'system-ui, sans-serif' });
-    return (await mermaid.render(`diagrama-${++numero}`, codigo)).svg;
+    return (await mermaid.render(`diagrama-${++numero}`, texto)).svg;
   });
   fila = tarea.catch(() => {});
   return tarea;

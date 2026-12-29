@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Indice, extraerEnlaces, extraerEtiquetas, plano } from './web/enlaces.js';
-import { dbmlAMermaid, dibujar } from './web/diagramas.js';
+import { dibujar, dibujarDbml } from './web/diagramas.js';
 import { paso } from './web/grafo.js';
 import { comparar, resumir } from './web/diferencias.js';
 import { abrirBoveda } from './boveda.js';
@@ -111,7 +111,7 @@ b.borrar({ ruta: 'G' });
 }
 
 // --- diagramas ---
-const er = dbmlAMermaid(`Enum estado { nuevo
+const er = dibujarDbml(`Enum estado { nuevo
   "en curso" [note: 'ya "empezó"'] }
 Table usuarios as U { id bigint [pk, increment]
   correo varchar(255) [unique, not null] }
@@ -122,10 +122,21 @@ Table ventas.pedidos { id int
   indexes { (id, usuario_id) [pk] } }
 Table etiquetas { id int [pk] }
 Ref: ventas.pedidos.id <> etiquetas.id`);
-for (const parte of ['["ventas.pedidos"]', 'decimal(10,2) total', 'bigint id PK "autoincremental"', 'varchar(255) correo UK "no nulo"', 'bigint usuario_id PK, FK', 'double_precision nota_larga',
-  'por defecto 0', 'valor en_curso "ya \'empezó\'"', '||--o{', ': "usuario_id"', '}o--o{']) assert.ok(er.includes(parte), `${parte}\n${er}`);
-assert.throws(() => dbmlAMermaid('Table a {\n  id int [ref: > b.id]\n}'), /^Error: Línea 2: .*'b'/);
-assert.throws(() => dbmlAMermaid(''), /no tiene tablas/);
+for (const parte of ['>ventas.pedidos<', '>decimal(10,2)<', '>nota larga<', '>double precision<', '>U NN<', '>en curso<', '>enum<']) assert.ok(er.includes(parte), parte);
+assert.throws(() => dibujarDbml('Table a {\n  id int [ref: > b.id]\n}'), /^Error: Línea 2: .*'b'/);
+assert.throws(() => dibujarDbml(''), /no tiene tablas/);
+assert.ok(!/<b>|NaN|Infinity|undefined/.test(dibujarDbml('Table "<b>&" [headerColor: #fff] { "x<b>" int [pk]\n padre int [ref: > "<b>&"."x<b>"] }')), 'escapa los nombres y dibuja una tabla que se apunta a sí misma');
+{ // modelos al azar, con ciclos: ninguna tabla encima de otra
+  let semilla = 5; const azar = n => (semilla = semilla * 16807 % 2147483647) % n;
+  for (let k = 0; k < 60; k++) {
+    const n = 1 + azar(14);
+    const svg = dibujarDbml(Array.from({ length: n }, (_, i) => `Table t${i} {\n id int [pk]\n${Array.from({ length: azar(4) }, (_, j) => ` c${j} int [ref: ${['>', '-', '<>'][azar(3)]} t${azar(n)}.id]\n`).join('')}}`).join('\n'));
+    assert.ok(!/NaN|Infinity|undefined/.test(svg));
+    const cajas = [...svg.matchAll(/<rect x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="6" fill="#/g)].map(m => m.slice(1).map(Number));
+    assert.equal(cajas.length, n);
+    cajas.forEach(([x, y, w, h], i) => cajas.slice(i + 1).forEach(([a, b, c, d]) => assert.ok(x >= a + c || a >= x + w || y >= b + d || b >= y + h, `se enciman en el modelo ${k}`)));
+  }
+}
 assert.match(await dibujar('dbml', 'Table usuarios { id int [pk]\n total decimal(10,2) }'), /^<svg[^]*usuarios/);
 await assert.rejects(dibujar('mermaid', 'esto no es un diagrama'));
 assert.match(await dibujar('mermaid', 'graph TD; A-->B'), /^<svg/, 'un error no traba los siguientes');
