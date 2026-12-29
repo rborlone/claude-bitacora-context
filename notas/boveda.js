@@ -8,7 +8,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import {
   conSaltosDe, enProyecto, falla, leerConsulta, lineaDe, ordenar, resultado, tieneEtiquetas, validarNombre, validarProyecto, validarRuta,
 } from './comun.js';
-import { Indice, esNota, extraerEnlaces, extraerEtiquetas, nombreDe, plano, reescribirEnlaces, unir } from './web/enlaces.js';
+import { Indice, esNota, extraerEnlaces, extraerEtiquetas, grafoDe, nombreDe, plano, reescribirEnlaces, unir } from './web/enlaces.js';
 
 const IGNORAR = new Set(['node_modules']);
 export const PAPELERA = '.papelera';
@@ -109,6 +109,10 @@ export function abrirBoveda(ruta) {
       };
     },
     revision: () => escanear().rev,
+    grafo() {
+      const { notas, indice } = escanear();
+      return grafoDe(notas.map(ruta => ({ ruta, enlaces: cache.get(ruta).enlaces })), indice);
+    },
 
     leer: rel => ({ ruta: rel, ...leerTexto(rel), entrantes: enlacesHacia(rel) }),
 

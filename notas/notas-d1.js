@@ -7,7 +7,7 @@ import {
 import {
   ESQUEMA_HISTORIAL, anotar, anotarBorrado, anotarEdicion, apartar, asegurar, dentroDe, estas, leerVersion, listarBorradas, listarVersiones, moverHistorial,
 } from './historial-d1.js';
-import { Indice, carpetaDe, esNota, extraerEnlaces, extraerEtiquetas, plano, proyectoDe, reescribirEnlaces } from './web/enlaces.js';
+import { Indice, carpetaDe, esNota, extraerEnlaces, extraerEtiquetas, grafoDe, plano, proyectoDe, reescribirEnlaces } from './web/enlaces.js';
 
 export const ESQUEMA_NOTAS = [
   `CREATE TABLE IF NOT EXISTS notas_archivos (
@@ -113,6 +113,11 @@ export function bovedaD1(ad, { ve = () => true, autor = '', todo = true } = {}) 
       };
     },
     revision: () => notasRevision(ad),
+    // Solo con las notas que la persona ve: un enlace a otra aparece como si la nota no existiera.
+    async grafo() {
+      const filas = (await vivas('enlaces')).filter(f => f.tipo === 'nota');
+      return grafoDe(filas.map(f => ({ ruta: f.ruta, enlaces: JSON.parse(f.enlaces) })), new Indice(rutasDe(filas)));
+    },
 
     async leer(ruta) {
       validarRuta(ruta);

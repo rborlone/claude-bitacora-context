@@ -122,6 +122,9 @@ mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
   elige "Todos los proyectos". Son independientes de los proyectos git de las memorias.
 - **Enlaces:** `[[Nota]]`, `[[Nota#Sección]]`, `[[Nota|otro texto]]`, `[[Proyecto/Nota]]`, `![[imagen.png]]` y `[texto](ruta.md)`. Se autocompletan, se
   corrigen al mover o renombrar, y cada nota muestra cuáles la enlazan. Si hay varias con el mismo nombre, se prefiere la del mismo proyecto.
+- **Grafo:** el botón *Grafo* muestra cada nota como un punto y cada enlace como una línea, en el proyecto elegido o en todos (un color por proyecto).
+  Haz clic en un punto para abrir la nota, arrastra para mover y usa la rueda o dos dedos para acercar. Se filtra por etiqueta, y los puntos vacíos son
+  notas enlazadas que todavía no existen. El panel derecho muestra las notas conectadas con la que está abierta.
 - **Etiquetas:** `#tema` en el texto o `tags:` en el frontmatter. El buscador acepta `#tema`.
 - **Borrar** mueve la nota a `.papelera/`, dentro de la misma carpeta.
 - **Tema** de día o de noche.

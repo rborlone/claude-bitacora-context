@@ -41,6 +41,7 @@
     <button id="mover" title="Mover a otra carpeta">Mover</button>
     <button id="borrar" title="Enviar a la papelera">Borrar</button>
     <button id="ver-historial" title="Quién cambió la nota y versiones anteriores" hidden>Historial</button>
+    <button id="ver-grafo" title="Ver cómo se conectan las notas" aria-pressed="false">Grafo</button>
     <button id="ver-panel" title="Mostrar u ocultar enlaces e índice">Enlaces</button>
     <button id="perfil" popovertarget="perfil-menu" title="Perfil y apariencia" aria-label="Perfil y apariencia">☼</button>
     <div id="perfil-menu" popover aria-label="Perfil y apariencia">
@@ -62,11 +63,24 @@
   <div id="zona">
     <div id="editor"></div>
     <article id="vista"></article>
+    <section id="grafo" aria-label="Grafo de notas" hidden>
+      <div id="grafo-barra">
+        <label>Etiqueta <select id="grafo-etiqueta"></select></label>
+        <label><input type="checkbox" id="grafo-sueltas"> Notas sin enlaces</label>
+        <label><input type="checkbox" id="grafo-faltan"> Notas por crear</label>
+        <span id="grafo-cuenta" role="status"></span>
+        <button id="grafo-menos" aria-label="Alejar">−</button><button id="grafo-mas" aria-label="Acercar">+</button><button id="grafo-ajustar">Ajustar</button>
+        <button id="grafo-cerrar">Cerrar</button>
+      </div>
+      <div id="grafo-lienzo"><canvas id="grafo-canvas" role="img" aria-label="Grafo de notas"></canvas><p id="grafo-vacio" hidden></p></div>
+      <div id="grafo-leyenda" aria-label="Proyectos"></div>
+    </section>
     <div id="vacio"><p>Elige una nota de la lista o presiona <kbd>⌘K</kbd> para abrir o crear una.</p></div>
   </div>
 </main>
 
 <aside id="panel" aria-label="Enlaces e índice">
+  <div id="cercanas" hidden><h2>Notas conectadas</h2><div><canvas id="cercanas-canvas" role="img" aria-label="Notas conectadas con esta; son las mismas de las listas de enlaces"></canvas></div></div>
   <h2>Índice</h2><div id="indice"></div>
   <h2>La enlazan</h2><div id="entrantes"></div>
   <h2>Enlaza a</h2><div id="salientes"></div>

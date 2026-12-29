@@ -141,6 +141,24 @@ export class Indice {
   }
 }
 
+// Los enlaces entre notas, para el grafo. notas: [{ ruta, enlaces }].
+// → { enlaces: [{ desde, hacia }], faltan: [{ desde, destino }] }; cada par una sola vez, sin importar la dirección.
+export function grafoDe(notas, indice) {
+  const pares = new Map(), faltan = new Map();
+  for (const n of notas) for (const e of n.enlaces) {
+    const hacia = indice.resolver(e, n.ruta);
+    if (hacia === n.ruta || (hacia && !esNota(hacia))) continue;
+    if (hacia) {
+      const k = [n.ruta, hacia].sort().join('\n');
+      if (!pares.has(k)) pares.set(k, { desde: n.ruta, hacia });
+    } else if (e.tipo === 'wiki' && !/\.(?!md$)[a-z0-9]{2,5}$/i.test(e.destino)) { // una imagen que falta no es una nota por crear
+      const k = `${n.ruta}\n${plano(e.destino)}`;
+      if (!faltan.has(k)) faltan.set(k, { desde: n.ruta, destino: sinMd(e.destino) });
+    }
+  }
+  return { enlaces: [...pares.values()], faltan: [...faltan.values()] };
+}
+
 function textoMd(ruta, desde, conExtension) {
   const a = carpetaDe(desde).split('/').filter(Boolean), b = ruta.split('/');
   while (a.length && b.length > 1 && a[0] === b[0]) { a.shift(); b.shift(); }

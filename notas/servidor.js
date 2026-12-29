@@ -13,6 +13,7 @@ const ESTATICOS = {
   '/vendor.js': ['web/vendor.js', JS],
   '/enlaces.js': ['web/enlaces.js', JS],
   '/diferencias.js': ['web/diferencias.js', JS],
+  '/grafo.js': ['web/grafo.js', JS],
   '/tema.js': ['web/tema.js', JS],
   '/estilo.css': ['web/estilo.css', 'text/css; charset=utf-8'],
 };
@@ -50,6 +51,7 @@ export async function iniciarServidor({ boveda, puerto = 0, alCambiar = () => {}
   const RUTAS = {
     'GET /api/arbol': () => boveda.arbol(),
     'GET /api/revision': () => ({ rev: boveda.revision(), sincronia: sincronia() }),
+    'GET /api/grafo': () => boveda.grafo(),
     'GET /api/nota': q => boveda.leer(q.get('ruta')),
     'GET /api/buscar': q => boveda.buscar({ consulta: q.get('q'), proyecto: q.get('proyecto') }),
     'PUT /api/nota': (_, c) => boveda.guardar(c),

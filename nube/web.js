@@ -7,7 +7,7 @@ import { ESQUEMA_TOKENS, quienConecta, tokensDe } from './tokens.js';
 import { CABECERAS, ErrorNotas, falla } from '../notas/comun.js';
 import { ESQUEMA_NOTAS } from '../notas/notas-d1.js';
 
-const ARCHIVOS = new Set(['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/tema.js', '/estilo.css', '/LICENCIAS.txt']);
+const ARCHIVOS = new Set(['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/grafo.js', '/tema.js', '/estilo.css', '/LICENCIAS.txt']);
 const MAX_CUERPO = 4_000_000;
 const json = (cuerpo, status = 200, extra = {}) => new Response(JSON.stringify(cuerpo), {
   status, headers: { ...CABECERAS, 'content-type': 'application/json; charset=utf-8', ...extra },
@@ -27,6 +27,7 @@ function paginaEntrar({ error = '', correo = '' } = {}, status = 200) {
 const RUTAS = {
   'GET /api/arbol': b => b.arbol(),
   'GET /api/revision': async b => ({ rev: await b.revision() }),
+  'GET /api/grafo': b => b.grafo(),
   'GET /api/nota': (b, q) => b.leer(q.get('ruta')),
   'GET /api/buscar': (b, q) => b.buscar({ consulta: q.get('q'), proyecto: q.get('proyecto') }),
   'GET /api/historial': (b, q) => b.historial(q.get('ruta')),
