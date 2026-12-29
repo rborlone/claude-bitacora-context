@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Indice, extraerEnlaces, extraerEtiquetas, plano } from './web/enlaces.js';
+import { dbmlAMermaid, dibujar } from './web/diagramas.js';
 import { paso } from './web/grafo.js';
 import { comparar, resumir } from './web/diferencias.js';
 import { abrirBoveda } from './boveda.js';
@@ -109,6 +110,28 @@ b.borrar({ ruta: 'G' });
   assert.ok(d(x, y) > 20 && d(x, y) < d(x, z) && d(x, y) < d(y, z), 'los enlazados quedan más cerca');
 }
 
+// --- diagramas ---
+const er = dbmlAMermaid(`Enum estado { nuevo
+  "en curso" [note: 'ya "empezó"'] }
+Table usuarios as U { id bigint [pk, increment]
+  correo varchar(255) [unique, not null] }
+Table ventas.pedidos { id int
+  usuario_id bigint [ref: > U.id]
+  total decimal(10,2) [default: 0]
+  "nota larga" "double precision"
+  indexes { (id, usuario_id) [pk] } }
+Table etiquetas { id int [pk] }
+Ref: ventas.pedidos.id <> etiquetas.id`);
+for (const parte of ['["ventas.pedidos"]', 'decimal(10,2) total', 'bigint id PK "autoincremental"', 'varchar(255) correo UK "no nulo"', 'bigint usuario_id PK, FK', 'double_precision nota_larga',
+  'por defecto 0', 'valor en_curso "ya \'empezó\'"', '||--o{', ': "usuario_id"', '}o--o{']) assert.ok(er.includes(parte), `${parte}\n${er}`);
+assert.throws(() => dbmlAMermaid('Table a {\n  id int [ref: > b.id]\n}'), /^Error: Línea 2: .*'b'/);
+assert.throws(() => dbmlAMermaid(''), /no tiene tablas/);
+assert.match(await dibujar('dbml', 'Table usuarios { id int [pk]\n total decimal(10,2) }'), /^<svg[^]*usuarios/);
+await assert.rejects(dibujar('mermaid', 'esto no es un diagrama'));
+assert.match(await dibujar('mermaid', 'graph TD; A-->B'), /^<svg/, 'un error no traba los siguientes');
+const hostil = await dibujar('mermaid', '%%{init: {"securityLevel": "loose", "htmlLabels": true}}%%\ngraph TD; A["<img src=x onerror=alert(1)>"]-->B; click B "javascript:alert(1)"');
+assert.ok(!/<script|<img|<foreignObject|href="javascript/i.test(hostil), 'la nota no puede relajar la seguridad');
+
 // --- rutas que no se deben poder tocar ---
 writeFileSync(join(tmp, 'secreto.md'), 'x');
 mkdirSync(join(tmp, 'afuera'));
@@ -141,7 +164,7 @@ const pedir = (metodo, ruta, { datos, cabeceras = { 'x-bitacora-token': s.token 
   q.on('error', mal).end(datos && JSON.stringify(datos));
 });
 assert.equal(s.servidor.address().address, '127.0.0.1');
-for (const p of ['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/grafo.js', '/tema.js', '/estilo.css']) assert.equal((await pedir('GET', p, { cabeceras: {} })).estado, 200, p);
+for (const p of ['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/grafo.js', '/diagramas.js', '/tema.js', '/estilo.css']) assert.equal((await pedir('GET', p, { cabeceras: {} })).estado, 200, p);
 assert.match((await pedir('GET', '/')).cabeceras['content-security-policy'], /script-src 'self';/);
 assert.ok(!(await pedir('GET', '/', { cabeceras: {} })).texto.includes(s.token));
 assert.equal((await pedir('GET', '/api/arbol', { cabeceras: {} })).estado, 401);

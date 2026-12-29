@@ -131,6 +131,7 @@ export function herramientasNotas({ db, config = leerConfig(), abrirApp = lanzar
       name: 'bitacora_nota_escribir',
       description: 'Crea o cambia una nota del usuario. Prefiere "agregar" o "reemplazar", que no tocan el resto; "reescribir" cambia la nota completa ' +
         'y exige haberla leído. Úsala cuando el usuario pida anotar algo o acepte que lo hagas. Enlaza otras notas con [[Nombre]] y usa #etiquetas. ' +
+        'Los bloques de código ```mermaid se ven como diagramas y los ```dbml (el lenguaje de dbdiagram.io), como modelos de base de datos. ' +
         'Para recuerdos tuyos entre sesiones usa bitacora_guardar, no notas.',
       inputSchema: {
         type: 'object',

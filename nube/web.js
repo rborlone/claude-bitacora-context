@@ -7,7 +7,7 @@ import { ESQUEMA_TOKENS, quienConecta, tokensDe } from './tokens.js';
 import { CABECERAS, ErrorNotas, falla } from '../notas/comun.js';
 import { ESQUEMA_NOTAS } from '../notas/notas-d1.js';
 
-const ARCHIVOS = new Set(['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/grafo.js', '/tema.js', '/estilo.css', '/LICENCIAS.txt']);
+const ARCHIVOS = new Set(['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/grafo.js', '/diagramas.js', '/tema.js', '/estilo.css', '/LICENCIAS.txt']);
 const MAX_CUERPO = 4_000_000;
 const json = (cuerpo, status = 200, extra = {}) => new Response(JSON.stringify(cuerpo), {
   status, headers: { ...CABECERAS, 'content-type': 'application/json; charset=utf-8', ...extra },
@@ -83,6 +83,8 @@ export default {
         const r = await env.ASSETS.fetch(req);
         const cabeceras = new Headers(r.headers);
         for (const [k, v] of Object.entries(CABECERAS)) cabeceras.set(k, v);
+        // Es pesado y público: el navegador lo guarda y solo pregunta si cambió.
+        if (url.pathname === '/diagramas.js') cabeceras.set('cache-control', 'private, no-cache');
         return new Response(r.body, { status: r.status, headers: cabeceras });
       }
       // Los equipos conectados con una llave personal: { op, args }, como en la API. La cookie de sesión no sirve aquí.

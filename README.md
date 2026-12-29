@@ -125,6 +125,9 @@ mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
 - **Grafo:** el botón *Grafo* muestra cada nota como un punto y cada enlace como una línea, en el proyecto elegido o en todos (un color por proyecto).
   Haz clic en un punto para abrir la nota, arrastra para mover y usa la rueda o dos dedos para acercar. Se filtra por etiqueta, y los puntos vacíos son
   notas enlazadas que todavía no existen. El panel derecho muestra las notas conectadas con la que está abierta.
+- **Diagramas:** un bloque de código `mermaid` se ve como diagrama (flujos, secuencias, estados, Gantt…), y uno `dbml`, como modelo de base de datos, con el
+  mismo lenguaje de [dbdiagram.io](https://dbdiagram.io). Haz clic en el diagrama para ampliarlo. También se los puedes pedir a Claude:
+  *"dibuja en una nota el modelo de datos de este proyecto"*.
 - **Etiquetas:** `#tema` en el texto o `tags:` en el frontmatter. El buscador acepta `#tema`.
 - **Borrar** mueve la nota a `.papelera/`, dentro de la misma carpeta.
 - **Tema** de día o de noche.

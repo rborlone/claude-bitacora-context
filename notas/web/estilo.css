@@ -150,6 +150,13 @@ body.con-grafo { grid-template-columns: 270px minmax(0, 1fr); } body.con-grafo.s
 #vista code { font: .85em var(--mono); background: var(--fondo); border: 1px solid var(--linea); border-radius: 4px; padding: 1px 4px; }
 #vista pre { background: var(--fondo); border: 1px solid var(--linea); border-radius: 6px; padding: 12px 14px; overflow: auto; line-height: 1.45; overflow-wrap: normal; }
 #vista pre code { border: 0; padding: 0; background: none; }
+#vista .diagrama { margin: 1.2em 0; }
+#vista .diagrama button { display: block; width: 100%; padding: 6px; cursor: zoom-in; } #vista .diagrama button:hover { background: none; border-color: var(--linea); }
+#vista .diagrama img { display: block; margin: 0 auto; height: auto; }
+#vista .diagrama .falla { color: var(--falta); font: 13px/1.45 var(--ui); white-space: pre-wrap; margin-top: -8px; }
+#ampliado { width: max-content; min-width: min(480px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
+#ampliado-imagen { overflow: auto; max-height: calc(100vh - 130px); } #ampliado-imagen img { display: block; margin: 0 auto; max-width: none; }
+#ampliado menu { display: flex; justify-content: flex-end; padding: 0; margin: 12px 0 0; }
 #vista blockquote { margin: 1em 0; padding-left: 16px; border-left: 2px solid var(--linea); color: var(--suave); }
 #vista table { border-collapse: collapse; font: 14px/1.45 var(--ui); display: block; overflow: auto; overflow-wrap: normal; }
 #vista th, #vista td { border: 1px solid var(--linea); padding: 5px 10px; text-align: left; vertical-align: top; }

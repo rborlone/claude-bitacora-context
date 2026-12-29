@@ -14,8 +14,10 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.5",
+    "@dbml/parse": "^13.1.1",
     "@lezer/highlight": "^1.2.5",
     "esbuild": "^0.28.2",
-    "markdown-it": "^15.2.2"
+    "markdown-it": "^15.2.2",
+    "mermaid": "^13.0.0"
   }
 }
