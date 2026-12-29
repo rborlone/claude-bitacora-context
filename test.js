@@ -294,7 +294,8 @@ for (const id of ['github.com/yo/otro', '~/Proyectos/RN']) {
 // --- servidor MCP por stdio, con la nube configurada ---
 const tmpSrv = join(tmp, 'srv');
 mkdirSync(tmpSrv);
-const envSrv = { ...process.env, BITACORA_DB: join(tmpSrv, 'm.db'), CLAUDE_PROJECT_DIR: join(repo, 'src'), BITACORA_URL: URL_NUBE, BITACORA_TOKEN: TOKEN };
+const envSrv = { ...process.env, BITACORA_DB: join(tmpSrv, 'm.db'), CLAUDE_PROJECT_DIR: join(repo, 'src'), BITACORA_URL: URL_NUBE, BITACORA_TOKEN: TOKEN,
+  BITACORA_CONFIG: join(tmpSrv, 'config.json'), BITACORA_NOTAS: join(tmpSrv, 'notas') };
 const srv = spawn(process.execPath, ['--no-warnings', 'server.js'], { env: envSrv });
 const pendientes = new Map();
 let buf = '';
@@ -314,7 +315,7 @@ const llamar = async (name, args) => (await rpc('tools/call', { name, arguments:
 const ini = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
 assert.equal(ini.result.serverInfo.name, 'bitacora');
 srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-assert.equal((await rpc('tools/list')).result.tools.length, 6);
+assert.equal((await rpc('tools/list')).result.tools.length, 13);
 assert.match(await llamar('bitacora_guardar', { texto: 'El PO prioriza el módulo de contratos', tipo: 'decision' }), /#1 guardada en local/);
 assert.match(await llamar('bitacora_buscar', { consulta: 'contratos' }), /\[decision\].*módulo de contratos/);
 assert.match(await llamar('bitacora_buscar', { consulta: 'contratos', proyecto: '/otro' }), /Memorias \(0\)/);
@@ -331,6 +332,11 @@ writeFileSync(join(wiki, 'Arquitectura.md'), '# Arquitectura\nLos backends usan 
 assert.match(await llamar('bitacora_indexar', { ruta: wiki, nombre: 'wiki' }), /✓ wiki: 2 archivos, 2 indexados[\s\S]*Fuentes registradas \(1\)/);
 assert.match(await llamar('bitacora_buscar', { consulta: 'serilog' }), /## Documentos \(1\)\nArquitectura · wiki/);
 assert.match(await llamar('bitacora_indexar', { ruta: join(tmp, 'no-existe') }), /^Error: /);
+assert.match(await llamar('bitacora_nota_organizar', { accion: 'crear_proyecto', ruta: 'Demo' }), /Proyecto creado/);
+await llamar('bitacora_nota_escribir', { ruta: 'Demo/Idea', accion: 'crear', texto: 'Un ornitorrinco' });
+assert.match(await llamar('bitacora_nota_leer', { ruta: 'idea' }), /ornitorrinco/);
+assert.match(await llamar('bitacora_buscar', { consulta: 'ornitorrinco' }), /## Documentos \(1\)/, 'lo escrito se encuentra al tiro');
+assert.match(await llamar('bitacora_nota_leer', { ruta: 'nada' }), /^Error: No existe la nota/);
 assert.equal((await rpc('tools/call', { name: 'nada' })).error.code, -32602);
 assert.ok(existsSync(join(tmpSrv, 'proyectos.json')), 'el registro queda junto a la base');
 srv.kill();

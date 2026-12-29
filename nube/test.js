@@ -362,6 +362,78 @@ for (const [v, d] of [['1', '2020-01-01T10:00:00.000Z'], ['2', '2020-01-01T12:00
 await editar(eva, 'H/D.md', 'b');
 assert.deepEqual(remota.prepare("SELECT texto FROM notas_historial WHERE ruta = 'H/D.md' ORDER BY id").all().map(f => f.texto), ['2', '3', 'a', 'b']);
 
+// --- llaves personales: un equipo conectado con los permisos de su dueña ---
+await estados(jefa, [[200, 'POST', '/api/proyecto', { nombre: 'Ll' }], [200, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'Ll', rol: 'editor' }]]);
+await estados(new Navegador(), [[401, 'GET', '/api/llaves'], [401, 'POST', '/api/llaves', { nombre: 'x' }]]);
+assert.equal((await eva.pedir('/api/llaves', { metodo: 'POST', datos: { nombre: 'x' }, cabeceras: {} })).status, 403, 'otra página no puede crear llaves');
+await estados(eva, [[400, 'POST', '/api/llaves', { nombre: ' ' }]]);
+const { token: llave } = await eva.api('POST', '/api/llaves', { nombre: 'Notebook' });
+assert.match(llave, /^bn_[\w-]{43}$/);
+assert.ok(!JSON.stringify(remota.prepare('SELECT * FROM tokens').all()).includes(llave), 'en la base solo queda el hash');
+const [suya] = (await eva.api('GET', '/api/llaves')).lista;
+assert.deepEqual([suya.nombre, suya.usado, Object.keys(suya).sort().join()], ['Notebook', null, 'creado,id,nombre,usado']);
+assert.deepEqual((await jefa.api('GET', '/api/llaves')).lista, []);
+const conLlave = async (token, op, args, extra = {}) => {
+  const r = await web.fetch(new Request(`${ORIGEN}/api`, { method: 'POST', headers: { authorization: `Bearer ${token}`, ...extra }, body: JSON.stringify({ op, args }) }), env);
+  return { estado: r.status, ...(await r.json()) };
+};
+const lista = async () => (await conLlave(llave, 'notasLista')).resultado.map(x => x.ruta);
+assert.ok((await lista()).includes('Ll/Inicio.md'));
+assert.ok((await lista()).every(x => /^(H|Nuevo|Ll)\//.test(x)), 'solo los proyectos de la dueña');
+assert.ok((await eva.api('GET', '/api/llaves')).lista[0].usado > 0);
+for (const [estado, op, args] of [
+  [403, 'notasLeer', { ruta: 'Secreto/Plan.md' }], [403, 'notasLeer', { ruta: 'Secreto/NoExiste.md' }], [403, 'notasLeer', { ruta: 'web.md' }], [400, 'notasLeer', { ruta: 'Ll/../Secreto/Plan.md' }], [400, 'notasLeer', {}],
+  [403, 'notasEscribir', { ruta: 'Secreto/x.md', texto: 'x' }], [403, 'notasEscribir', { ruta: 'Inventado/x.md', texto: 'x' }], [403, 'notasEscribir', { ruta: 'suelta.md', texto: 'x' }],
+  [403, 'notasBorrar', { ruta: 'Secreto/Plan.md', base: 'x' }], [400, 'listarProyectos', {}], [400, 'buscar', {}], [400, 'constructor', {}], [400, 'notasRevision2', {}],
+]) assert.equal((await conLlave(llave, op, args)).estado, estado, `${op} ${JSON.stringify(args)}`);
+for (const malo of ['', 'x', TOKEN, `${llave}x`, `bn_${'A'.repeat(43)}`]) assert.equal((await conLlave(malo, 'notasLista')).estado, 401);
+assert.equal((await conLlave('x', 'notasLista', {}, { cookie: `__Host-sesion=${eva.galletas.get('__Host-sesion')}` })).estado, 401, 'la sesión no sirve en esta puerta');
+for (const ruta of ['/api/arbol', '/api/personas', '/api/llaves']) assert.equal((await web.fetch(new Request(ORIGEN + ruta, { headers: { authorization: `Bearer ${llave}`, 'x-bitacora-token': 'x' } }), env)).status, 401, 'la llave no abre el resto');
+// La autoría la pone el servidor.
+await conLlave(llave, 'notasEscribir', { ruta: 'Ll/De Claude.md', texto: 'a', claude: true, equipo: 'x', autor: 'jefa@x.cl' });
+await conLlave(llave, 'notasEscribir', { ruta: 'Ll/A mano.md', texto: 'a', equipo: 'x' });
+assert.deepEqual([await resumen(eva, 'Ll/De Claude.md'), await resumen(eva, 'Ll/A mano.md')], [['crear:claude:eva@x.cl'], ['crear:eva@x.cl']]);
+// Cada una anula solo las suyas; al quitar el acceso deja de servir, y no revive si se devuelve.
+await jefa.api('POST', '/api/anular-llave', { id: suya.id });
+let rl = (await conLlave(llave, 'notasRevision')).resultado;
+await estados(jefa, [[200, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'Ll', rol: null }]]);
+assert.notEqual((await conLlave(llave, 'notasRevision')).resultado, rl, 'el equipo se entera del cambio de permisos');
+assert.equal((await conLlave(llave, 'notasLeer', { ruta: 'Ll/Inicio.md' })).estado, 403);
+await estados(jefa, [[200, 'POST', '/api/quitar-persona', { correo: 'eva@x.cl' }]]);
+assert.equal((await conLlave(llave, 'notasLista')).estado, 401);
+for (const proyecto of ['Ll', 'H']) await jefa.api('POST', '/api/permiso', { correo: 'eva@x.cl', proyecto, rol: 'editor' });
+assert.equal((await conLlave(llave, 'notasLista')).estado, 401);
+globalThis.fetch = async () => respuestaGoogle(); pedidoGoogle = null;
+await eva.entrar('eva@x.cl');
+globalThis.fetch = fetchReal;
+const { token: otra } = await eva.api('POST', '/api/llaves', { nombre: 'Dos' });
+assert.equal((await conLlave(otra, 'notasLista')).estado, 200);
+remota.exec(`UPDATE tokens SET usado = usado - ${91 * 86400_000}`);
+assert.equal((await conLlave(otra, 'notasLista')).estado, 401, 'vence a los 90 días sin uso');
+const { token: tres } = await eva.api('POST', '/api/llaves', { nombre: 'Tres' });
+// El sincronizador, tal cual, con la llave de Eva: baja lo suyo, sube lo que puede y avisa lo que no.
+const servidorWeb = createServer(async (req, res) => {
+  const partes = []; for await (const x of req) partes.push(x);
+  const x = await web.fetch(new Request(ORIGEN + req.url, { method: req.method, headers: req.headers, body: Buffer.concat(partes) }), env);
+  res.writeHead(x.status, { 'content-type': 'application/json' }).end(await x.text());
+});
+await new Promise(ok => servidorWeb.listen(0, '127.0.0.1', ok));
+const deEva = abrirBoveda(join(tmp, 'eva'));
+const sincEva = crearSincronizador({ db: new DatabaseSync(':memory:'), boveda: deEva, nube: clienteNube({ url: `http://127.0.0.1:${servidorWeb.address().port}`, token: tres }), equipo: 'eva' });
+deEva.crear({ ruta: 'Personal/Diario.md', texto: 'privado' }); deEva.crear({ ruta: 'Ll/Nueva.md', texto: 'nueva' });
+let re = await sincEva();
+assert.equal(re.subidas, 1);
+assert.match(re.avisos.join(), /^Personal: 1 cambio no se subió porque no tienes acceso/);
+assert.ok(deEva.existe('Ll/De Claude.md') && deEva.existe('H/Portada.md') && !deEva.existe('Secreto/Plan.md'));
+await sincEva();
+assert.equal(await sincEva(), null, 'lo que no puede subir no la deja revisando sin parar');
+// Al perder un proyecto, su copia local queda y nada se borra en línea.
+await estados(jefa, [[200, 'POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'H', rol: null }]]);
+re = await sincEva();
+assert.ok(deEva.existe('H/Portada.md') && re.borradas === 0);
+await estados(jefa, [[200, 'GET', '/api/nota?ruta=H/Portada.md']]);
+servidorWeb.close();
+
 // Cerrar sesión la invalida de verdad.
 const copia = new Navegador();
 copia.galletas = new Map(jefa.galletas);

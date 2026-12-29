@@ -631,7 +631,7 @@ for (const [boton, clase] of [['ver-lateral', 'sin-lateral'], ['ver-panel', 'sin
   $(boton).onclick = () => { memoria.guardar(clase, document.body.classList.toggle(clase)); editor.remedir(); };
 }
 addEventListener('keydown', e => {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || ['pregunta', 'personas', 'historial'].some(id => $(id).open)) return;
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || ['pregunta', 'personas', 'historial', 'llaves'].some(id => $(id).open)) return;
   const k = e.key.toLowerCase();
   if (k === 'k') { e.preventDefault(); if (!$('rapido').open) { $('rapido-texto').value = ''; elegida = 0; enTodos = false; pintarAlcance(); pintarRapido(); $('rapido').showModal(); } }
   if (k === 's') { e.preventDefault(); guardar(); }
@@ -676,7 +676,7 @@ const ACCIONES = {
   borrar: 'Borró la nota', mover: 'Movió la nota',
 };
 const fecha = iso => new Date(iso).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' });
-const quien = a => (!a ? 'Sin registro de quién' : a.startsWith('equipo:') ? `Desde el computador ${a.slice(7)}`.trim() : a === arbol.yo.correo ? 'Tú' : a);
+const quien = a => (!a ? 'Sin registro de quién' : a.startsWith('claude:') ? (a.includes('@') ? `Claude, de ${a.slice(7) === arbol.yo.correo ? 'tu cuenta' : a.slice(7)}` : `Claude, desde ${a.slice(7) || 'un computador'}`) : a.startsWith('equipo:') ? `Desde el computador ${a.slice(7)}`.trim() : a === arbol.yo.correo ? 'Tú' : a);
 let elegidaV = null, turnoV = 0; // { ruta, vigente, id, texto, anterior }
 
 async function abrirHistorial(ruta) {
@@ -767,7 +767,38 @@ function ponerTema(t) {
 }
 $('temas').addEventListener('click', e => { if (e.target.dataset.tema) ponerTema(e.target.dataset.tema); });
 $('ver-personas').onclick = () => { $('perfil-menu').hidePopover(); abrirPersonas(); };
+$('ver-llaves').onclick = () => { $('perfil-menu').hidePopover(); abrirLlaves(); };
 $('salir').onclick = () => { $('perfil-menu').hidePopover(); intentar(salir)(); };
+
+// --- llaves para conectar Claude (solo en línea) ---
+let llaveNueva = null;
+async function cambiarLlaves(f) {
+  $('llaves-error').textContent = '';
+  try {
+    await f?.();
+    const lista = await api('GET', '/api/llaves');
+    $('llaves-lista').replaceChildren(...(lista.length ? lista.map(t => el('div', { className: 'persona' }, el('div', {},
+      el('div', {}, el('strong', {}, t.nombre), el('div', { className: 'nada' }, `Creada: ${fecha(t.creado)} · ${t.usado ? `Último uso: ${fecha(t.usado)}` : 'Todavía no se usa'}`)),
+      el('button', { ariaLabel: `Anular ${t.nombre}`, onclick: () => cambiarLlaves(async () => { await api('POST', '/api/anular-llave', { id: t.id }); mostrarLlave(null); }) }, 'Anular')))) : [el('p', { className: 'nada' }, 'No tienes computadores conectados')]));
+    return true;
+  } catch (e) { $('llaves-error').textContent = e.message; return false; }
+}
+function mostrarLlave(token) {
+  llaveNueva = token && `${location.origin}/#${token}`;
+  $('llave-nueva').hidden = !token;
+  $('llave-copiar').textContent = 'Copiar llave';
+}
+function abrirLlaves() { mostrarLlave(null); $('llaves').showModal(); cambiarLlaves(); }
+$('llaves-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (await cambiarLlaves(async () => mostrarLlave((await api('POST', '/api/llaves', { nombre: $('llave-nombre').value })).token))) $('llave-nombre').value = '';
+});
+$('llave-copiar').onclick = async () => {
+  try { await navigator.clipboard.writeText(llaveNueva); $('llave-copiar').textContent = 'Copiada'; }
+  catch { $('llaves-error').textContent = 'El navegador no dejó copiar. Permite el acceso al portapapeles e inténtalo de nuevo.'; }
+};
+$('llaves-cerrar').onclick = () => $('llaves').close();
+$('llaves').addEventListener('close', () => mostrarLlave(null));
 
 // --- personas y sesión (solo en línea) ---
 async function salir() {

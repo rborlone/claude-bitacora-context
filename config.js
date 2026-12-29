@@ -5,7 +5,9 @@
 // - notas: carpeta de la app de notas (por defecto ~/Bitacora).
 // - notas_nube: con true, la app de notas sincroniza esa carpeta con la nube (por defecto false).
 // - notas_filtrar_secretos: con false, también sube las notas que parecen tener contraseñas o claves.
-// El token nunca se imprime ni se devuelve a Claude.
+// - url_notas y token_notas: la llave personal de las notas en línea (la escribe notas/conectar.js). Si están, se usan para las
+//   notas en vez de url y token.
+// Los tokens nunca se imprimen ni se devuelven a Claude.
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { RUTA_DB } from './db.js';
@@ -30,6 +32,8 @@ export function leerConfig(ruta = RUTA_CONFIG) {
     modo: (e.BITACORA_MODO || c.modo) === 'nube' ? 'nube' : 'local',
     url: (e.BITACORA_URL || c.url || '').replace(/\/+$/, ''),
     token: e.BITACORA_TOKEN || c.token || '',
+    urlNotas: (c.url_notas || '').replace(/\/+$/, ''),
+    tokenNotas: c.token_notas || '',
     notasNube: c.notas_nube === true,
     notasFiltrarSecretos: c.notas_filtrar_secretos !== false,
     notas: e.BITACORA_NOTAS || c.notas || '',

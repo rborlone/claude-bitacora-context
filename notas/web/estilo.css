@@ -149,21 +149,21 @@ dialog::backdrop { background: rgb(0 0 0 / .28); }
 #pregunta menu { display: flex; justify-content: flex-end; gap: 6px; padding: 0; margin: 12px 0 0; }
 #pregunta-error { color: var(--falta); margin: 6px 0 0; } #pregunta-error:empty { display: none; }
 
-#personas { width: min(680px, calc(100vw - 32px)); max-height: 86vh; }
-#personas h2 { margin: 0 0 4px; font-size: 17px; }
-#personas > p { margin: 0 0 10px; color: var(--suave); }
-#personas-lista { max-height: 44vh; overflow: auto; border-top: 1px solid var(--linea); }
+#personas, #llaves { width: min(680px, calc(100vw - 32px)); max-height: 86vh; }
+#personas h2, #llaves h2 { margin: 0 0 4px; font-size: 17px; }
+#personas > p, #llaves > p { margin: 0 0 10px; color: var(--suave); }
+#personas-lista, #llaves-lista { max-height: 44vh; overflow: auto; border-top: 1px solid var(--linea); }
 .persona { padding: 9px 0; border-bottom: 1px solid var(--linea); }
 .persona > div { display: flex; align-items: center; gap: 8px; }
 .persona > div > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .persona .permiso { padding-left: 14px; color: var(--suave); }
 .persona button { font-size: 13px; padding: 2px 8px; border-color: var(--linea); }
-#personas-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-top: 14px; }
-#personas-form label { flex: 1 1 150px; color: var(--suave); font-size: 13px; }
+#personas-form, #llaves-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-top: 14px; }
+#personas-form label, #llaves-form label { flex: 1 1 150px; color: var(--suave); font-size: 13px; }
 #personas-form label:first-child { flex-basis: 100%; }
-#personas-form input, #personas-form select { display: block; width: 100%; margin-top: 3px; color: var(--texto); font: 14px var(--ui); background: var(--hoja); border: 1px solid var(--linea); border-radius: 5px; padding: 6px 9px; }
-#personas #personas-error { color: var(--falta); margin: 8px 0 0; } #personas-error:empty { display: none; }
-#personas menu { display: flex; justify-content: flex-end; padding: 0; margin: 12px 0 0; }
+#personas-form input, #llaves-form input, #personas-form select { display: block; width: 100%; margin-top: 3px; color: var(--texto); font: 14px var(--ui); background: var(--hoja); border: 1px solid var(--linea); border-radius: 5px; padding: 6px 9px; }
+#personas #personas-error, #llaves #llaves-error { color: var(--falta); margin: 8px 0 0; } #personas-error:empty, #llaves-error:empty { display: none; }
+#personas menu, #llaves menu { display: flex; justify-content: flex-end; padding: 0; margin: 12px 0 0; }
 
 #pie button { color: var(--suave); font-size: 13px; padding: 2px 5px; margin-left: -5px; }
 #historial { width: min(1000px, calc(100vw - 32px)); }
@@ -182,6 +182,9 @@ dialog::backdrop { background: rgb(0 0 0 / .28); }
 #historial menu { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 0; margin: 12px 0 0; }
 #historial-completo { flex: 1; display: flex; align-items: center; gap: 6px; color: var(--suave); font-size: 13px; }
 #historial-completo input { width: auto; margin: 0; accent-color: var(--acento); }
+#llave-nueva { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--acento); border-radius: 6px; }
+#llave-nueva p { margin: 0 0 8px; } #llave-nueva ol { margin: 12px 0 0; padding-left: 20px; } #llave-nueva li { margin-bottom: 6px; }
+#llave-nueva code { font: 12px var(--mono); background: var(--tenue); border-radius: 3px; padding: 1px 4px; overflow-wrap: anywhere; }
 
 body.entrada { display: grid; grid-template-columns: 1fr; place-items: center; }
 .entrada main { background: none; align-items: center; gap: 12px; padding: 24px; text-align: center; max-width: 420px; }

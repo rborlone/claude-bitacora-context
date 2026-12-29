@@ -91,6 +91,7 @@ Una app de notas al estilo de Obsidian que corre en tu máquina y se abre en el 
 ```sh
 npm run notas                     # usa ~/Bitacora (la crea si no existe)
 npm run notas -- ~/ruta/carpeta   # usa otra carpeta de markdown
+npm run notas -- --cerrar         # cierra la que esté abierta
 ```
 
 - **Las notas son archivos `.md` reales**: se pueden editar a la vez con cualquier otro programa. Si una nota cambia en el
@@ -110,6 +111,33 @@ solo en tu máquina, salvo que actives la sincronización.
 
 El servidor solo escucha en `127.0.0.1` y exige un token nuevo en cada ejecución, incluido en la dirección que abre.
 Las imágenes con dirección `https://` sí se descargan de internet al ver la nota.
+
+### Notas con Claude
+
+Claude puede leer y escribir tus notas desde cualquier proyecto: *"anota esta decisión en el proyecto Web"*, *"¿qué dice el plan de
+migración?"*, *"agrega esto a mis pendientes"* o *"abre mis notas"*.
+
+| Herramienta | Para qué |
+|---|---|
+| `bitacora_notas` | Lista los proyectos y notas, o busca en ellas |
+| `bitacora_nota_leer` | Lee una nota completa |
+| `bitacora_nota_escribir` | Crea una nota, agrega texto (al final o en una sección), reemplaza una parte o la reescribe |
+| `bitacora_nota_organizar` | Crea un proyecto, mueve o renombra una nota o carpeta, o borra una nota |
+| `bitacora_nota_importar` | Copia archivos `.md` o carpetas completas, tal como están y sin pisar notas existentes |
+| `bitacora_notas_abrir` | Abre o cierra la app |
+| `bitacora_notas_conectar` | Conecta el equipo a las notas en línea con una llave personal |
+
+Trabaja sobre la carpeta de tu equipo y, si la sincronización está activa, sube el cambio de inmediato, aunque la app esté cerrada. En el
+historial en línea aparece como *Claude*, y se puede restaurar la versión anterior. Los proyectos se renombran y borran solo desde la app.
+
+**Conectar el Claude de otra persona, o de otro equipo**, con sus propios permisos:
+
+1. Entra a la app en línea y elige *perfil → Conectar Claude*. Crea una llave para ese computador y aprieta *Copiar llave*.
+2. En ese computador, con Bitácora instalada, dile a Claude *"conecta mis notas de Bitácora"* (o usa `npm run notas -- --conectar`).
+
+La llave se lee del portapapeles, así que no queda en la conversación. Permite ver y cambiar solo las notas de los proyectos de esa persona: no
+abre memorias, conversaciones ni permisos. Se guarda en `~/.bitacora/config.json`; en la nube queda solo su hash. Deja de servir al anularla,
+al quitarle el acceso a la persona o tras 90 días sin uso. Las notas que ese equipo ya bajó siguen en su disco.
 
 ### Notas en línea
 
@@ -139,10 +167,10 @@ Las mismas notas desde cualquier navegador, con login de Google, y sincronizadas
 Cada persona ve solo sus proyectos, también al buscar y en los enlaces; las notas sueltas son del administrador general. Quitar a alguien
 tiene efecto de inmediato, y las sesiones duran 7 días. No se envían invitaciones: comparte tú la dirección.
 
-El token de `~/.bitacora/config.json` da acceso a todas las notas, sin roles: no lo compartas con quienes solo usan la app en línea. Si un
+El token de `~/.bitacora/config.json` da acceso a todas las notas, sin roles: no lo compartas; para otra persona, usa una llave personal. Si un
 proyecto se renombra en un equipo y no en línea, para la nube es un proyecto nuevo y hay que volver a dar los permisos.
 
-- **Cuándo se sincroniza:** mientras `npm run notas` está abierta, 3 s después de cada cambio y cada 20 s.
+- **Cuándo se sincroniza:** mientras la app está abierta, 3 s después de cada cambio y cada 20 s; y cada vez que Claude usa las notas.
 - **Conflictos:** si una nota cambió en dos lados, queda la de la nube y la del equipo se guarda al lado como `(conflicto …)`.
 - **Borrados:** en los demás equipos, la nota pasa a `.papelera/`. Si de pronto falta casi toda la carpeta, no se borra nada en la nube.
 - **No se suben:** las notas que parecen tener contraseñas o claves (se cambia con `"notas_filtrar_secretos": false`), los proyectos que
@@ -254,7 +282,10 @@ quedan en la misma carpeta).
 | `notas/boveda.js`, `notas/servidor.js` | Operaciones sobre la carpeta de notas y servidor HTTP local |
 | `notas/sincronizar.js`, `notas/notas-d1.js` | Sincronización de la carpeta y notas en D1 |
 | `nube/web.js`, `nube/acceso.js`, `configurar-web.js` | Worker de la app en línea, login con Google y su despliegue |
+| `notas/claude.js`, `notas/local.js` | Herramientas de notas para Claude, y las notas de este equipo |
+| `notas/importar.js`, `notas/conectar.js` | Copiar archivos a las notas, y conectar el equipo con una llave |
 | `notas/historial-d1.js` | Historial de las notas en la nube |
+| `nube/tokens.js` | Llaves personales para conectar equipos |
 | `nube/permisos.js` | Roles, permisos y administración de personas |
 | `notas/web/` | Interfaz; `vendor.js` es CodeMirror y markdown-it ya empaquetados (licencias en `LICENCIAS.txt`) |
 | `notas/editor/` | Genera `vendor.js`; solo hace falta para actualizarlo (`npm install && npm run build`) |
@@ -271,6 +302,8 @@ npm run importar-historial       # importar a mano lo que cambió (agrega -- --t
 
 ## Versiones
 
+- **0.6.0**: Claude lee, escribe e importa notas, y abre la app; llaves personales para conectar otros equipos con los permisos de cada
+  persona; historial de las notas en línea (requiere desplegar los dos Workers de nuevo: `npm run configurar && npm run configurar-web`).
 - **0.5.0**: app de notas en markdown con proyectos, enlaces, etiquetas y buscador; versión en línea con login de Google, roles y sincronización
   (requiere desplegar el Worker de nuevo).
 - **0.4.1**: los proyectos sin remote se identifican relativos al home (`~/Proyectos/x`), iguales en macOS y Linux; al
@@ -282,7 +315,7 @@ npm run importar-historial       # importar a mano lo que cambió (agrega -- --t
 
 ## Ideas para más adelante
 
-- Notas: ver memorias y conversaciones en la misma app, herramientas para que Claude escriba notas, grafo, notas diarias y plantillas
+- Notas: ver memorias y conversaciones en la misma app, grafo, notas diarias y plantillas
 - Página web en el Worker para revisar los proyectos, buscar y leer las conversaciones (protegida con Cloudflare Access)
 
 - Búsqueda semántica con embeddings locales (Ollama) y la extensión `sqlite-vec`

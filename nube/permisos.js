@@ -4,7 +4,7 @@
 // - Editor de un proyecto ('editor'): crea, edita, mueve y borra notas dentro de él.
 // Quien no es administrador general no ve nada de los demás proyectos, ni siquiera si una nota existe.
 import { falla, validarRuta } from '../notas/comun.js';
-import { bovedaD1 } from '../notas/notas-d1.js';
+import { OPERACIONES_NOTAS, bovedaD1 } from '../notas/notas-d1.js';
 import { proyectoDe } from '../notas/web/enlaces.js';
 
 export const ESQUEMA_ACCESO = [
@@ -33,13 +33,29 @@ const administra = (p, proyecto) => p.general || (Object.hasOwn(p.roles, proyect
 const NEGADO = 'No tienes permiso para hacer eso en este proyecto';
 const nfc = r => (typeof r === 'string' ? r.normalize('NFC') : r);
 
+const veDe = persona => ruta => persona.general || (ruta.includes('/') && Object.hasOwn(persona.roles, proyectoDe(ruta)));
+const exigirDe = ve => ruta => { validarRuta(ruta); if (!ve(ruta)) falla(403, NEGADO); return ruta; };
+
+// Las operaciones de sincronización para un equipo conectado con una llave personal (tokens.js). La autoría la pone el servidor.
+export function equipoPara(ad, persona) {
+  const ve = veDe(persona), exigir = exigirDe(ve), o = OPERACIONES_NOTAS;
+  const autor = claude => (claude === true ? `claude:${persona.correo}` : persona.correo);
+  return {
+    notasRevision: async () => `${await o.notasRevision(ad)}|${huella(persona)}`,
+    notasLista: async () => (await o.notasLista(ad)).filter(n => ve(n.ruta)),
+    notasLeer: a => o.notasLeer(ad, { ruta: exigir(nfc(a.ruta)) }),
+    notasEscribir: a => o.notasEscribir(ad, { ruta: exigir(nfc(a.ruta)), texto: a.texto, base: a.base ?? null }, autor(a.claude)),
+    notasBorrar: a => o.notasBorrar(ad, { ruta: exigir(nfc(a.ruta)), base: a.base }, autor(a.claude)),
+  };
+}
+
 // Las operaciones sobre notas, limitadas a lo que la persona puede ver y tocar.
 export function bovedaPara(ad, persona) {
-  const ve = ruta => persona.general || (ruta.includes('/') && Object.hasOwn(persona.roles, proyectoDe(ruta)));
+  const ve = veDe(persona);
   const b = bovedaD1(ad, { ve, autor: persona.correo, todo: persona.general });
   // La respuesta es la misma exista o no la nota, para no revelar nada de otros proyectos. Lo que está en la raíz
   // (los proyectos mismos y las notas sueltas) es solo del administrador general.
-  const exigir = ruta => { validarRuta(ruta); if (!ve(ruta)) falla(403, NEGADO); return ruta; };
+  const exigir = exigirDe(ve);
   const olvidarPermisos = proyecto => ({ sql: 'DELETE FROM permisos WHERE proyecto = ?', args: [proyecto] });
   return {
     async arbol() {
@@ -92,10 +108,12 @@ export function personasPara(ad, env, yo) {
   };
   const soloGeneral = () => { if (!yo.general) falla(403, 'Solo un administrador general puede hacer eso'); };
   const ahora = () => new Date().toISOString();
-  // Quien se queda sin ningún permiso sale de la lista y pierde sus sesiones.
+  // Quien se queda sin ningún permiso sale de la lista y pierde sus sesiones y llaves.
   const limpiar = correo => [
     { sql: 'DELETE FROM personas WHERE correo = ? AND general = 0 AND NOT EXISTS (SELECT 1 FROM permisos WHERE permisos.correo = personas.correo)', args: [correo] },
-    ...(esFijo(env, correo) ? [] : [{ sql: 'DELETE FROM sesiones WHERE correo = ? AND NOT EXISTS (SELECT 1 FROM personas WHERE personas.correo = sesiones.correo)', args: [correo] }]),
+    ...(esFijo(env, correo) ? [] : ['sesiones', 'tokens'].map(t => ({
+      sql: `DELETE FROM ${t} WHERE correo = ? AND NOT EXISTS (SELECT 1 FROM personas WHERE personas.correo = ${t}.correo)`, args: [correo],
+    }))),
   ];
 
   return {
@@ -160,7 +178,7 @@ export function personasPara(ad, env, yo) {
       soloGeneral();
       const correo = validarCorreo(c);
       if (esFijo(env, correo) || correo === yo.correo) falla(400, 'No se puede quitar a esa persona');
-      await ad.lote(['permisos', 'sesiones', 'personas'].map(t => ({ sql: `DELETE FROM ${t} WHERE correo = ?`, args: [correo] })));
+      await ad.lote(['permisos', 'sesiones', 'tokens', 'personas'].map(t => ({ sql: `DELETE FROM ${t} WHERE correo = ?`, args: [correo] })));
       return { correo };
     },
   };
