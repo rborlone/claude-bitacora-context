@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Indice, extraerEnlaces, extraerEtiquetas, plano } from './web/enlaces.js';
+import { paso } from './web/grafo.js';
 import { comparar, resumir } from './web/diferencias.js';
 import { abrirBoveda } from './boveda.js';
 import { iniciarServidor } from './servidor.js';
@@ -91,6 +92,23 @@ assert.equal(leer('P1/docs/Uso.md'), '[[Inicio]] [[Proyecto 2/Inicio]] unicornio
 b.mover({ desde: 'P1/docs/Uso.md', hacia: 'Proyecto 2/docs/Uso.md' });
 assert.equal(leer('Proyecto 2/docs/Uso.md'), '[[P1/Inicio]] [[Proyecto 2/Inicio]] unicornio', 'al cambiar de proyecto solo se corrige lo que se rompería');
 
+// --- grafo ---
+b.crear({ ruta: 'G/A.md', texto: '[[B]] [[B|otra vez]] [[A]] [[Falta]] [[falta]] ![[no-esta.png]] [x](nada.md) `[[C]]`' });
+b.crear({ ruta: 'G/B.md', texto: '[a](A.md) [[C]] ![[foto.png]]' });
+b.crear({ ruta: 'G/C.md', texto: '' });
+const deG = lista => lista.filter(e => e.desde.startsWith('G/'));
+assert.deepEqual(deG(b.grafo().enlaces), [{ desde: 'G/A.md', hacia: 'G/B.md' }, { desde: 'G/B.md', hacia: 'G/C.md' }], 'cada par una vez, sin imágenes ni código');
+assert.deepEqual(deG(b.grafo().faltan), [{ desde: 'G/A.md', destino: 'Falta' }]);
+b.borrar({ ruta: 'G' });
+{
+  const nodo = grado => ({ x: 0, y: 0, vx: 0, vy: 0, grado }); // todos parten en el mismo punto
+  const [x, y, z] = [nodo(1), nodo(1), nodo(0)];
+  for (let f = 1; f > 0.005; f *= 0.98) paso([x, y, z], [{ a: x, b: y }], f);
+  const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  assert.ok([x, y, z].every(n => Number.isFinite(n.x) && Number.isFinite(n.y)));
+  assert.ok(d(x, y) > 20 && d(x, y) < d(x, z) && d(x, y) < d(y, z), 'los enlazados quedan más cerca');
+}
+
 // --- rutas que no se deben poder tocar ---
 writeFileSync(join(tmp, 'secreto.md'), 'x');
 mkdirSync(join(tmp, 'afuera'));
@@ -123,7 +141,7 @@ const pedir = (metodo, ruta, { datos, cabeceras = { 'x-bitacora-token': s.token 
   q.on('error', mal).end(datos && JSON.stringify(datos));
 });
 assert.equal(s.servidor.address().address, '127.0.0.1');
-for (const p of ['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/tema.js', '/estilo.css']) assert.equal((await pedir('GET', p, { cabeceras: {} })).estado, 200, p);
+for (const p of ['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/grafo.js', '/tema.js', '/estilo.css']) assert.equal((await pedir('GET', p, { cabeceras: {} })).estado, 200, p);
 assert.match((await pedir('GET', '/')).cabeceras['content-security-policy'], /script-src 'self';/);
 assert.ok(!(await pedir('GET', '/', { cabeceras: {} })).texto.includes(s.token));
 assert.equal((await pedir('GET', '/api/arbol', { cabeceras: {} })).estado, 401);

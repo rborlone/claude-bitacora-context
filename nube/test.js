@@ -234,6 +234,11 @@ assert.deepEqual((await ana.api('GET', '/api/buscar?q=zafiro')).lista.map(x => x
 assert.deepEqual((await ana.api('GET', '/api/buscar?q=zafiro&proyecto=Secreto')).lista, []);
 assert.deepEqual((await ana.api('GET', '/api/nota?ruta=A/Uno.md')).entrantes, [], 'no revela qué notas ajenas la enlazan');
 assert.deepEqual((await eva.api('GET', '/api/nota?ruta=A/Uno.md')).entrantes.map(x => x.ruta), ['B/Dos.md']);
+const pares = async n => (await n.api('GET', '/api/grafo')).enlaces.map(x => `${x.desde}>${x.hacia}`).sort();
+assert.deepEqual(await pares(jefa), ['A/Uno.md>Secreto/Plan.md', 'B/Dos.md>A/Uno.md', 'Suelta.md>A/Uno.md']);
+assert.deepEqual(await pares(eva), ['B/Dos.md>A/Uno.md']);
+assert.deepEqual(await ana.api('GET', '/api/grafo'), { estado: 200, enlaces: [], faltan: [{ desde: 'A/Uno.md', destino: 'Plan' }] }, 'el grafo no revela que existe una nota ajena');
+await estados(new Navegador(), [[401, 'GET', '/api/grafo']]);
 for (const n of [ana, eva]) {
   await estados(n, [
     [403, 'GET', '/api/nota?ruta=Secreto/Plan.md'], [403, 'GET', '/api/nota?ruta=Secreto/NoExiste.md'], [403, 'GET', '/api/nota?ruta=Suelta.md'],

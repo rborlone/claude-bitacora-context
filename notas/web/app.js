@@ -1,6 +1,7 @@
 // Interfaz de la app de notas.
 import { crearEditor, MarkdownIt } from './vendor.js';
 import { comparar, resumir } from './diferencias.js';
+import { crearGrafo } from './grafo.js';
 import {
   Indice, carpetaDe, esNota, extraerEnlaces, enmascararCodigo, nombreDe, plano, proyectoDe, separarFrontmatter, sinMd, unir,
 } from './enlaces.js';
@@ -132,6 +133,7 @@ function abrir(ruta, ancla) {
 }
 const irAlHash = intentar(async () => {
   const d = rutaDeHash();
+  if (d) ocultarGrafo();
   if (!d) { if (nota) history.replaceState(null, '', hashDe(nota.ruta)); return; }
   if (nota?.ruta !== d.ruta) {
     if (!await guardarTodo()) { history.replaceState(null, '', hashDe(nota.ruta)); return; }
@@ -340,6 +342,7 @@ function pintarPanel(lista) {
     className: `fila${e.ruta ? '' : ' falta'}`, title: e.ruta || 'No existe todavía',
     onclick: () => (e.ruta && esNota(e.ruta) ? abrir(e.ruta) : e.tipo === 'wiki' ? seguir(e.destino) : avisar(`No se puede abrir: ${e.destino}`)),
   }, e.ruta ? sinMd(nombreDe(e.ruta)) : e.destino)), 'Sin enlaces');
+  pintarCercanas([...vistos.values()]);
 }
 
 // --- lista de notas ---
@@ -373,6 +376,7 @@ function ponerProyecto(p) {
   pintarArbol();
   pintarEtiquetas();
   if ($('buscar').value.trim()) buscar();
+  if (conexiones) pintarGrafo();
 }
 function pintarAlcance() {
   document.querySelectorAll('.en-todos').forEach(c => { c.checked = enTodos; });
@@ -389,11 +393,124 @@ $('proyecto').addEventListener('change', intentar(async () => {
   const p = $('proyecto').value;
   if (!await guardarTodo()) { $('proyecto').value = proyecto; return; }
   ponerProyecto(p);
-  if (!p || (nota && enProyecto(nota.ruta))) return;
-  const suyas = arbol.notas.map(n => n.ruta).filter(enProyecto);
-  const inicio = suyas.find(r => plano(r) === plano(`${p}/Inicio.md`)) ?? suyas[0];
-  if (inicio) abrir(inicio); else cerrar();
+  if (!conexiones) abrirInicio(); // con el grafo a la vista, solo cambia lo que muestra
 }));
+// Al cambiar de proyecto, abre su nota de inicio si la que estaba abierta es de otro.
+function abrirInicio() {
+  if (!proyecto || (nota && enProyecto(nota.ruta))) return;
+  const suyas = arbol.notas.map(n => n.ruta).filter(enProyecto);
+  const inicio = suyas.find(r => plano(r) === plano(`${proyecto}/Inicio.md`)) ?? suyas[0];
+  if (inicio) abrir(inicio); else cerrar();
+}
+
+// --- grafo ---
+let conexiones = null; // { enlaces, faltan }, mientras el grafo está a la vista
+const abrirNodo = n => abrir(n.falta ? n.origen : n.id); // de una nota por crear se abre la que la menciona, donde está el enlace
+const grafo = crearGrafo($('grafo-canvas'), { alElegir: abrirNodo });
+const cercanas = crearGrafo($('cercanas-canvas'), { alElegir: abrirNodo, compacto: true });
+const COLORES = 8;
+// El color de un proyecto no depende de los filtros; del noveno en adelante comparten el gris.
+function colorDe(p) { const i = proyectos().indexOf(p); return i >= 0 && i < COLORES ? `--g${i}` : '--suave'; }
+const nodoDe = ruta => ({
+  id: ruta, texto: sinMd(nombreDe(ruta)), titulo: sinMd(ruta).replaceAll('/', ' / '), grupo: colorDe(proyectoDe(ruta)), color: colorDe(proyectoDe(ruta)), actual: ruta === nota?.ruta,
+});
+const nodoFalta = (origen, destino) => ({
+  id: `?${proyectoDe(origen)}/${plano(destino)}`, texto: nombreDe(destino), falta: true, origen, titulo: `${destino}: no existe todavía. La menciona ${sinMd(nombreDe(origen))}`,
+});
+
+const cargarGrafo = intentar(async () => {
+  const r = await api('GET', '/api/grafo');
+  if (!conexiones) return;
+  conexiones = r;
+  pintarGrafo();
+});
+function pintarGrafo() {
+  const etiquetas = new Map();
+  for (const n of arbol.notas) if (enProyecto(n.ruta)) for (const e of n.etiquetas) if (!etiquetas.has(plano(e))) etiquetas.set(plano(e), e);
+  const elegida = $('grafo-etiqueta').value;
+  $('grafo-etiqueta').replaceChildren(el('option', { value: '' }, 'Todas'),
+    ...[...etiquetas].sort((a, b) => a[1].localeCompare(b[1], 'es')).map(([k, e]) => el('option', { value: k }, `#${e}`)));
+  $('grafo-etiqueta').value = etiquetas.has(elegida) ? elegida : '';
+  const etiqueta = $('grafo-etiqueta').value;
+
+  const propias = new Set(arbol.notas.filter(n => enProyecto(n.ruta)
+    && (!etiqueta || n.etiquetas.some(e => plano(e) === etiqueta || plano(e).startsWith(`${etiqueta}/`)))).map(n => n.ruta));
+  const enlaces = conexiones.enlaces.filter(e => propias.has(e.desde) && propias.has(e.hacia));
+  const porCrear = new Map();
+  if ($('grafo-faltan').checked) for (const f of conexiones.faltan) if (propias.has(f.desde)) {
+    const n = nodoFalta(f.desde, f.destino);
+    if (!porCrear.has(n.id)) porCrear.set(n.id, n);
+    enlaces.push({ desde: f.desde, hacia: n.id });
+  }
+  const unidas = new Set(enlaces.flatMap(e => [e.desde, e.hacia]));
+  const visibles = [...propias].filter(r => $('grafo-sueltas').checked || unidas.has(r));
+  // Si dos notas se llaman igual (cada proyecto tiene su Inicio), se agrega de dónde es cada una.
+  const iguales = new Map();
+  for (const r of visibles) { const k = plano(nombreDe(r)); iguales.set(k, (iguales.get(k) ?? 0) + 1); }
+  const conOrigen = r => { const n = nodoDe(r), c = carpetaDe(r); return iguales.get(plano(nombreDe(r))) > 1 && c ? { ...n, texto: `${n.texto} (${nombreDe(c)})` } : n; };
+  grafo.poner([...visibles.map(conOrigen), ...porCrear.values()], enlaces);
+
+  const contar = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+  const cuenta = `${contar(visibles.length, 'nota', 'notas')}, ${contar(enlaces.length, 'enlace', 'enlaces')}`;
+  $('grafo-cuenta').textContent = cuenta;
+  $('grafo-canvas').setAttribute('aria-label', `Grafo de notas: ${cuenta}. Las mismas notas están en la lista lateral.`);
+  $('grafo-vacio').hidden = visibles.length > 0;
+  $('grafo-vacio').textContent = propias.size ? 'Ninguna de estas notas tiene enlaces. Escribe [[ en una nota para enlazar otra.' : 'No hay notas para mostrar.';
+  // La leyenda, y al pasar por un proyecto se destacan sus notas: así no todo depende de distinguir el color.
+  const presentes = proyecto ? [] : [...new Set(visibles.map(r => colorDe(proyectoDe(r))))];
+  const nombres = c => (c === '--suave' ? (proyectos().length > COLORES ? 'Otros proyectos y notas sueltas' : 'Notas sueltas') : proyectos()[+c.slice(3)]);
+  grafo.destacar(null);
+  $('grafo-leyenda').replaceChildren(...(presentes.length > 1 ? presentes.sort((a, b) => (a === '--suave') - (b === '--suave') || a.localeCompare(b)).map(c => {
+    const punto = el('i'); punto.style.background = `var(${c})`;
+    const quitar = () => grafo.destacar(null), poner = () => grafo.destacar(c);
+    return c === '--suave' ? el('span', { onmouseenter: poner, onmouseleave: quitar }, punto, nombres(c))
+      : el('button', { title: 'Ver solo este proyecto', onmouseenter: poner, onmouseleave: quitar, onfocus: poner, onblur: quitar, onclick: () => ponerProyecto(nombres(c)) }, punto, nombres(c));
+  }) : []));
+}
+async function mostrarGrafo() {
+  if (!await guardarTodo()) return; // para que incluya los enlaces recién escritos
+  conexiones = { enlaces: [], faltan: [] };
+  document.body.classList.add('con-grafo');
+  $('grafo').hidden = false;
+  $('ver-grafo').setAttribute('aria-pressed', 'true');
+  await cargarGrafo();
+}
+function ocultarGrafo() {
+  if (!conexiones) return;
+  conexiones = null;
+  document.body.classList.remove('con-grafo');
+  $('grafo').hidden = true;
+  $('ver-grafo').setAttribute('aria-pressed', 'false');
+  editor.remedir();
+}
+const cerrarGrafo = () => { ocultarGrafo(); abrirInicio(); };
+$('ver-grafo').onclick = () => (conexiones ? cerrarGrafo() : mostrarGrafo());
+$('grafo-cerrar').onclick = cerrarGrafo;
+$('grafo-mas').onclick = () => grafo.acercar(1.3);
+$('grafo-menos').onclick = () => grafo.acercar(1 / 1.3);
+$('grafo-ajustar').onclick = () => grafo.ajustar();
+$('grafo-etiqueta').addEventListener('change', pintarGrafo);
+for (const id of ['grafo-sueltas', 'grafo-faltan']) {
+  $(id).checked = memoria.leer(id, true);
+  $(id).addEventListener('change', () => { memoria.guardar(id, $(id).checked); pintarGrafo(); });
+}
+addEventListener('keydown', e => { if (e.key === 'Escape' && conexiones && !document.querySelector('dialog[open], :popover-open')) cerrarGrafo(); });
+
+// El grafo pequeño del panel: la nota abierta y las que enlaza o la enlazan. `salientes`: [{ ruta, tipo, destino }]
+function pintarCercanas(salientes) {
+  const nodos = new Map();
+  if (nota) {
+    for (const e of nota.entrantes || []) nodos.set(e.ruta, nodoDe(e.ruta));
+    for (const e of salientes) {
+      if (e.ruta ? !esNota(e.ruta) : e.tipo !== 'wiki') continue;
+      const n = e.ruta ? nodoDe(e.ruta) : nodoFalta(nota.ruta, e.destino);
+      nodos.set(n.id, n);
+    }
+  }
+  $('cercanas').hidden = !nodos.size;
+  if (!nodos.size) return cercanas.poner([], []);
+  cercanas.poner([nodoDe(nota.ruta), ...nodos.values()], [...nodos.keys()].map(id => ({ desde: nota.ruta, hacia: id })));
+}
 
 function pintarEtiquetas() {
   const cuenta = new Map();
@@ -656,6 +773,7 @@ async function sincronizar() {
     }
     if (rev === arbol.rev) return;
     await cargarArbol();
+    if (conexiones) await cargarGrafo();
     if (!nota || sucia || conflicto) return;
     await guardando;
     const r = await api('GET', `/api/nota?ruta=${q(nota.ruta)}`);
@@ -763,8 +881,11 @@ function ponerTema(t) {
   if (t === 'dia' || t === 'noche') document.documentElement.dataset.tema = t;
   else { t = 'auto'; delete document.documentElement.dataset.tema; }
   for (const b of $('temas').children) b.setAttribute('aria-pressed', b.dataset.tema === t);
+  repintarGrafos();
   memoria.guardar('tema', t);
 }
+const repintarGrafos = () => { grafo.repintar(); cercanas.repintar(); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repintarGrafos);
 $('temas').addEventListener('click', e => { if (e.target.dataset.tema) ponerTema(e.target.dataset.tema); });
 $('ver-personas').onclick = () => { $('perfil-menu').hidePopover(); abrirPersonas(); };
 $('ver-llaves').onclick = () => { $('perfil-menu').hidePopover(); abrirLlaves(); };

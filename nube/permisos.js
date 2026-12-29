@@ -65,6 +65,7 @@ export function bovedaPara(ad, persona) {
     },
     async revision() { return `${await b.revision()}|${huella(persona)}`; },
     leer: ruta => b.leer(exigir(nfc(ruta))),
+    grafo: () => b.grafo(),
     buscar: c => b.buscar(c),
     historial: ruta => b.historial(exigir(nfc(ruta))),
     version: (ruta, id) => b.version(exigir(nfc(ruta)), id),
