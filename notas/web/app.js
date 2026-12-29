@@ -253,6 +253,44 @@ md.renderer.rules.link_open = (t, i, o, env, self) => {
   return self.renderToken(t, i, o);
 };
 
+// --- diagramas: bloques ```mermaid y ```dbml ---
+const bloqueNormal = md.renderer.rules.fence;
+md.renderer.rules.fence = (t, i, o, env, self) => {
+  const tipo = t[i].info.trim().split(/\s+/)[0].toLowerCase(), codigo = bloqueNormal(t, i, o, env, self);
+  return ['mermaid', 'dbml'].includes(tipo) ? `<figure class="diagrama" data-tipo="${tipo}">${codigo}</figure>` : codigo;
+};
+const dibujos = new Map(); // tipo, tema y texto → { url, ancho, alto } o { error }; así no parpadean al escribir
+const esOscuro = () => { const t = document.documentElement.dataset.tema; return t ? t === 'noche' : matchMedia('(prefers-color-scheme: dark)').matches; };
+async function cargarDiagrama(figura) {
+  const { tipo } = figura.dataset, texto = figura.querySelector('code').textContent, oscuro = esOscuro();
+  const clave = `${tipo}\n${oscuro}\n${texto}`;
+  if (dibujos.has(clave)) return ponerDiagrama(figura, dibujos.get(clave), tipo);
+  let r;
+  try {
+    const { dibujar } = await import('./diagramas.js').catch(() => { throw Object.assign(new Error('No se pudo cargar el dibujante de diagramas. Recarga la página.'), { pasajero: true }); });
+    const svg = await dibujar(tipo, texto, { oscuro });
+    const [, ancho, alto] = /viewBox="[-\d.e]+[ ,]+[-\d.e]+[ ,]+([\d.e]+)[ ,]+([\d.e]+)"/.exec(svg) || [];
+    // Como imagen: lo que venga dentro del SVG no se ejecuta ni toca la página, aunque la nota sea de otra persona.
+    r = { url: `data:image/svg+xml;charset=utf-8,${q(svg)}`, ancho: Math.ceil(ancho) || 600, alto: Math.ceil(alto) || 400 };
+  } catch (e) { r = { error: e.shortMessage || e.message, pasajero: e.pasajero }; }
+  if (!r.pasajero) {
+    if (dibujos.size >= 60) dibujos.delete(dibujos.keys().next().value);
+    dibujos.set(clave, r);
+  }
+  if (figura.isConnected) ponerDiagrama(figura, r, tipo);
+}
+function ponerDiagrama(figura, { url, ancho, alto, error }, tipo) {
+  if (error) return figura.append(el('figcaption', { className: 'falla' }, `No se puede dibujar. ${error}`));
+  const alt = tipo === 'dbml' ? 'Modelo de base de datos' : 'Diagrama';
+  const imagen = () => el('img', { src: url, alt, width: ancho, height: alto });
+  figura.replaceChildren(el('button', { title: 'Ampliar', ariaLabel: `Ampliar: ${alt}`, onclick: () => {
+    $('ampliado-imagen').replaceChildren(imagen());
+    $('ampliado').showModal();
+  } }, imagen()));
+}
+$('ampliado-cerrar').onclick = () => $('ampliado').close();
+$('ampliado').addEventListener('click', e => { if (e.target === $('ampliado')) $('ampliado').close(); });
+
 const sinImagen = r => (arbol.enLinea ? `[Imagen disponible solo en tu equipo: ${r}]` : `[No existe la imagen: ${r}]`);
 const imagenes = new Map(); // ruta → promesa de URL blob; el token va en una cabecera, así que <img src> no sirve
 function soltarImagenes() {
@@ -286,6 +324,7 @@ function pintarVista() {
     }
     cuerpo.querySelectorAll('img[data-local]').forEach(cargarImagen);
     $('vista').replaceChildren(cuerpo);
+    cuerpo.querySelectorAll('figure.diagrama').forEach(cargarDiagrama);
   }
   pintarPanel(titulos(texto));
 }
@@ -748,7 +787,7 @@ for (const [boton, clase] of [['ver-lateral', 'sin-lateral'], ['ver-panel', 'sin
   $(boton).onclick = () => { memoria.guardar(clase, document.body.classList.toggle(clase)); editor.remedir(); };
 }
 addEventListener('keydown', e => {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || ['pregunta', 'personas', 'historial', 'llaves'].some(id => $(id).open)) return;
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || ['pregunta', 'personas', 'historial', 'llaves', 'ampliado'].some(id => $(id).open)) return;
   const k = e.key.toLowerCase();
   if (k === 'k') { e.preventDefault(); if (!$('rapido').open) { $('rapido-texto').value = ''; elegida = 0; enTodos = false; pintarAlcance(); pintarRapido(); $('rapido').showModal(); } }
   if (k === 's') { e.preventDefault(); guardar(); }
@@ -881,11 +920,11 @@ function ponerTema(t) {
   if (t === 'dia' || t === 'noche') document.documentElement.dataset.tema = t;
   else { t = 'auto'; delete document.documentElement.dataset.tema; }
   for (const b of $('temas').children) b.setAttribute('aria-pressed', b.dataset.tema === t);
-  repintarGrafos();
+  repintarTema();
   memoria.guardar('tema', t);
 }
-const repintarGrafos = () => { grafo.repintar(); cercanas.repintar(); };
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repintarGrafos);
+const repintarTema = () => { grafo.repintar(); cercanas.repintar(); if ($('vista').querySelector('.diagrama')) pintarVista(); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repintarTema);
 $('temas').addEventListener('click', e => { if (e.target.dataset.tema) ponerTema(e.target.dataset.tema); });
 $('ver-personas').onclick = () => { $('perfil-menu').hidePopover(); abrirPersonas(); };
 $('ver-llaves').onclick = () => { $('perfil-menu').hidePopover(); abrirLlaves(); };

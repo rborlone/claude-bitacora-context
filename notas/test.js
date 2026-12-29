@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Indice, extraerEnlaces, extraerEtiquetas, plano } from './web/enlaces.js';
+import { dibujar, dibujarDbml } from './web/diagramas.js';
 import { paso } from './web/grafo.js';
 import { comparar, resumir } from './web/diferencias.js';
 import { abrirBoveda } from './boveda.js';
@@ -109,6 +110,39 @@ b.borrar({ ruta: 'G' });
   assert.ok(d(x, y) > 20 && d(x, y) < d(x, z) && d(x, y) < d(y, z), 'los enlazados quedan más cerca');
 }
 
+// --- diagramas ---
+const er = dibujarDbml(`Enum estado { nuevo
+  "en curso" [note: 'ya "empezó"'] }
+Table usuarios as U { id bigint [pk, increment]
+  correo varchar(255) [unique, not null] }
+Table ventas.pedidos { id int
+  usuario_id bigint [ref: > U.id]
+  total decimal(10,2) [default: 0]
+  "nota larga" "double precision"
+  indexes { (id, usuario_id) [pk] } }
+Table etiquetas { id int [pk] }
+Ref: ventas.pedidos.id <> etiquetas.id`);
+for (const parte of ['>ventas.pedidos<', '>decimal(10,2)<', '>nota larga<', '>double precision<', '>U NN<', '>en curso<', '>enum<']) assert.ok(er.includes(parte), parte);
+assert.throws(() => dibujarDbml('Table a {\n  id int [ref: > b.id]\n}'), /^Error: Línea 2: .*'b'/);
+assert.throws(() => dibujarDbml(''), /no tiene tablas/);
+assert.ok(!/<b>|NaN|Infinity|undefined/.test(dibujarDbml('Table "<b>&" [headerColor: #fff] { "x<b>" int [pk]\n padre int [ref: > "<b>&"."x<b>"] }')), 'escapa los nombres y dibuja una tabla que se apunta a sí misma');
+{ // modelos al azar, con ciclos: ninguna tabla encima de otra
+  let semilla = 5; const azar = n => (semilla = semilla * 16807 % 2147483647) % n;
+  for (let k = 0; k < 60; k++) {
+    const n = 1 + azar(14);
+    const svg = dibujarDbml(Array.from({ length: n }, (_, i) => `Table t${i} {\n id int [pk]\n${Array.from({ length: azar(4) }, (_, j) => ` c${j} int [ref: ${['>', '-', '<>'][azar(3)]} t${azar(n)}.id]\n`).join('')}}`).join('\n'));
+    assert.ok(!/NaN|Infinity|undefined/.test(svg));
+    const cajas = [...svg.matchAll(/<rect x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="6" fill="#/g)].map(m => m.slice(1).map(Number));
+    assert.equal(cajas.length, n);
+    cajas.forEach(([x, y, w, h], i) => cajas.slice(i + 1).forEach(([a, b, c, d]) => assert.ok(x >= a + c || a >= x + w || y >= b + d || b >= y + h, `se enciman en el modelo ${k}`)));
+  }
+}
+assert.match(await dibujar('dbml', 'Table usuarios { id int [pk]\n total decimal(10,2) }'), /^<svg[^]*usuarios/);
+await assert.rejects(dibujar('mermaid', 'esto no es un diagrama'));
+assert.match(await dibujar('mermaid', 'graph TD; A-->B'), /^<svg/, 'un error no traba los siguientes');
+const hostil = await dibujar('mermaid', '%%{init: {"securityLevel": "loose", "htmlLabels": true}}%%\ngraph TD; A["<img src=x onerror=alert(1)>"]-->B; click B "javascript:alert(1)"');
+assert.ok(!/<script|<img|<foreignObject|href="javascript/i.test(hostil), 'la nota no puede relajar la seguridad');
+
 // --- rutas que no se deben poder tocar ---
 writeFileSync(join(tmp, 'secreto.md'), 'x');
 mkdirSync(join(tmp, 'afuera'));
@@ -141,7 +175,7 @@ const pedir = (metodo, ruta, { datos, cabeceras = { 'x-bitacora-token': s.token 
   q.on('error', mal).end(datos && JSON.stringify(datos));
 });
 assert.equal(s.servidor.address().address, '127.0.0.1');
-for (const p of ['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/grafo.js', '/tema.js', '/estilo.css']) assert.equal((await pedir('GET', p, { cabeceras: {} })).estado, 200, p);
+for (const p of ['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/grafo.js', '/diagramas.js', '/tema.js', '/estilo.css']) assert.equal((await pedir('GET', p, { cabeceras: {} })).estado, 200, p);
 assert.match((await pedir('GET', '/')).cabeceras['content-security-policy'], /script-src 'self';/);
 assert.ok(!(await pedir('GET', '/', { cabeceras: {} })).texto.includes(s.token));
 assert.equal((await pedir('GET', '/api/arbol', { cabeceras: {} })).estado, 401);

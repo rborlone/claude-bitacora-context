@@ -1,13 +1,13 @@
-// Genera ../web/vendor.js y ../web/LICENCIAS.txt (las licencias de lo que quedó dentro del paquete).
+// Genera ../web/vendor.js, ../web/diagramas.js y ../web/LICENCIAS.txt (las licencias de lo que quedó dentro del paquete).
 import { build } from 'esbuild';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const { metafile } = await build({
-  entryPoints: ['entrada.js'], outfile: '../web/vendor.js', bundle: true, minify: true, format: 'esm', target: 'es2022', metafile: true,
+  entryPoints: { vendor: 'entrada.js', diagramas: 'diagramas.js' }, outdir: '../web', bundle: true, minify: true, format: 'esm', target: 'es2022', metafile: true,
 });
 const paquetes = new Set();
-for (const [archivo, { bytesInOutput }] of Object.entries(Object.values(metafile.outputs)[0].inputs)) {
+for (const [archivo, { bytesInOutput }] of Object.values(metafile.outputs).flatMap(o => Object.entries(o.inputs))) {
   const m = /^node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(archivo);
   if (m && bytesInOutput) paquetes.add(m[1]);
 }
