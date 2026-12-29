@@ -287,7 +287,14 @@ npm run configurar          # memorias, conversaciones y sincronización
 npm run configurar-web      # notas en línea, si las publicaste
 ```
 
-Después, en cada máquina: `/plugin update bitacora@bitacora-context` y reinicia Claude Code.
+Después, en cada máquina, desde la terminal:
+
+```sh
+claude plugin marketplace update bitacora-context   # trae la lista de versiones; sin esto se queda en la anterior
+claude plugin update bitacora@bitacora-context
+```
+
+Al terminar, reinicia todas las sesiones de Claude Code. `claude plugin list` muestra la versión instalada.
 
 Para desinstalar: `/plugin uninstall bitacora@bitacora-context`. Tus datos no se borran: quedan en `~/.bitacora/` y `~/Bitacora`.
 
