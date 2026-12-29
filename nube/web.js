@@ -2,8 +2,9 @@
 // Es un Worker aparte del de la API: este atiende a personas, con su sesión, y el otro a los equipos, con su token.
 import { adaptadorD1 } from './worker.js';
 import { configurado, irAGoogle, quienEntra, salir, volverDeGoogle } from './acceso.js';
-import { ESQUEMA_ACCESO, bovedaPara, personasPara } from './permisos.js';
-import { CABECERAS, ErrorNotas } from '../notas/comun.js';
+import { ESQUEMA_ACCESO, bovedaPara, equipoPara, personasPara } from './permisos.js';
+import { ESQUEMA_TOKENS, quienConecta, tokensDe } from './tokens.js';
+import { CABECERAS, ErrorNotas, falla } from '../notas/comun.js';
 import { ESQUEMA_NOTAS } from '../notas/notas-d1.js';
 
 const ARCHIVOS = new Set(['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/tema.js', '/estilo.css', '/LICENCIAS.txt']);
@@ -22,7 +23,7 @@ function paginaEntrar({ error = '', correo = '' } = {}, status = 200) {
   { status, headers: { ...CABECERAS, 'content-type': 'text/html; charset=utf-8' } });
 }
 
-// (notas, consulta, cuerpo, personas) → respuesta
+// (notas, consulta, cuerpo, personas, llaves) → respuesta
 const RUTAS = {
   'GET /api/arbol': b => b.arbol(),
   'GET /api/revision': async b => ({ rev: await b.revision() }),
@@ -42,7 +43,17 @@ const RUTAS = {
   'POST /api/permiso': (b, q, c, p) => p.permiso(c),
   'POST /api/general': (b, q, c, p) => p.general(c),
   'POST /api/quitar-persona': (b, q, c, p) => p.quitar(c),
+  'GET /api/llaves': (b, q, c, p, t) => t.listar(),
+  'POST /api/llaves': (b, q, c, p, t) => t.crear(c),
+  'POST /api/anular-llave': (b, q, c, p, t) => t.anular(c),
 };
+async function leerCuerpo(req) {
+  const texto = await req.text();
+  if (texto.length > MAX_CUERPO) falla(413, 'La nota es demasiado grande');
+  let cuerpo;
+  try { cuerpo = JSON.parse(texto); } catch {}
+  return cuerpo && typeof cuerpo === 'object' ? cuerpo : falla(400, 'JSON inválido');
+}
 
 let esquemaListo = false;
 
@@ -53,7 +64,7 @@ export default {
       const url = new URL(req.url), clave = `${req.method} ${url.pathname}`;
       const ad = adaptadorD1(env.DB);
       if (!esquemaListo) {
-        await env.DB.batch([...ESQUEMA_NOTAS, ...ESQUEMA_ACCESO].map(sql => env.DB.prepare(sql)));
+        await env.DB.batch([...ESQUEMA_NOTAS, ...ESQUEMA_ACCESO, ...ESQUEMA_TOKENS].map(sql => env.DB.prepare(sql)));
         esquemaListo = true;
       }
 
@@ -73,6 +84,14 @@ export default {
         for (const [k, v] of Object.entries(CABECERAS)) cabeceras.set(k, v);
         return new Response(r.body, { status: r.status, headers: cabeceras });
       }
+      // Los equipos conectados con una llave personal: { op, args }, como en la API. La cookie de sesión no sirve aquí.
+      if (clave === 'POST /api') {
+        const persona = await quienConecta(req, env, ad);
+        if (!persona) return json({ error: 'La llave no es válida o fue anulada' }, 401);
+        const { op, args } = await leerCuerpo(req), ops = equipoPara(ad, persona);
+        if (!Object.hasOwn(ops, op)) return json({ error: 'Operación desconocida' }, 400);
+        return json({ resultado: await ops[op](args ?? {}) ?? null });
+      }
       if (!url.pathname.startsWith('/api/')) return json({ error: 'No encontrado' }, 404);
 
       const persona = await quienEntra(req, env, ad);
@@ -82,14 +101,8 @@ export default {
       if (clave === 'POST /api/salir') return json({}, 200, { 'set-cookie': await salir(req, ad) });
       if (!Object.hasOwn(RUTAS, clave)) return json({ error: 'No encontrado' }, 404);
 
-      let cuerpo;
-      if (req.method !== 'GET') {
-        const texto = await req.text();
-        if (texto.length > MAX_CUERPO) return json({ error: 'La nota es demasiado grande' }, 413);
-        try { cuerpo = JSON.parse(texto); } catch {}
-        if (!cuerpo || typeof cuerpo !== 'object') return json({ error: 'JSON inválido' }, 400);
-      }
-      return json(await RUTAS[clave](bovedaPara(ad, persona), url.searchParams, cuerpo, personasPara(ad, env, persona)));
+      const cuerpo = req.method === 'GET' ? undefined : await leerCuerpo(req);
+      return json(await RUTAS[clave](bovedaPara(ad, persona), url.searchParams, cuerpo, personasPara(ad, env, persona), tokensDe(ad, persona)));
     } catch (e) {
       if (e instanceof ErrorNotas) return json({ error: e.message }, e.estado);
       console.error(e);

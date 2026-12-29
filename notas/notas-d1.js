@@ -74,16 +74,16 @@ async function escribir(ad, { ruta, texto, base = null }, { autor, accion = 'edi
   return { version: f.version };
 }
 
-// Lo que llega de un equipo no trae la persona, solo el nombre del equipo.
-const autorEquipo = equipo => `equipo:${String(equipo ?? '').slice(0, 60)}`;
-const notasEscribir = (ad, { equipo, ...n }) => escribir(ad, n, { autor: autorEquipo(equipo) });
+// Lo que llega de un equipo no trae la persona, solo el nombre del equipo y si lo escribió Claude.
+const autorEquipo = (equipo, claude) => `${claude === true ? 'claude' : 'equipo'}:${String(equipo ?? '').slice(0, 60)}`;
+const notasEscribir = (ad, { equipo, claude, ...n }, autor = autorEquipo(equipo, claude)) => escribir(ad, n, { autor });
 
-async function notasBorrar(ad, { ruta, base, equipo }) {
+async function notasBorrar(ad, { ruta, base, equipo, claude }, autor = autorEquipo(equipo, claude)) {
   const ahora = new Date().toISOString(), cual = estas([ruta]);
   const [, { filas }] = await ad.lote([asegurar(cual), {
     sql: `UPDATE notas_archivos SET borrada = 1, modificado = ?, rev = ${SIGUIENTE} WHERE ruta = ? AND borrada = 0 AND version = ? RETURNING ruta`,
     args: [ahora, ruta, base],
-  }, anotarBorrado(cual, { autor: autorEquipo(equipo), ahora })]);
+  }, anotarBorrado(cual, { autor, ahora })]);
   if (!filas.length && await viva(ad, ruta)) falla(409, 'La nota cambió desde que la abriste');
   return true;
 }

@@ -53,6 +53,7 @@
       </div>
       <div id="perfil-acciones" class="perfil-parte" hidden>
         <button id="ver-personas">Personas y permisos</button>
+        <button id="ver-llaves">Conectar Claude</button>
         <button id="salir">Cerrar sesión</button>
       </div>
     </div>
@@ -96,6 +97,25 @@
     <label id="historial-completo"><input type="checkbox" id="ver-completa"> Ver el texto completo</label>
     <button type="button" id="historial-cerrar">Cerrar</button><button type="button" id="restaurar" class="principal">Restaurar esta versión</button>
   </menu>
+</dialog>
+<dialog id="llaves" aria-labelledby="llaves-titulo">
+  <h2 id="llaves-titulo">Conectar Claude</h2>
+  <p>Una llave conecta el Claude Code de un computador con tus notas. Puede hacer lo mismo que tú: ver y cambiar las notas de tus proyectos.</p>
+  <div id="llaves-lista"></div>
+  <form id="llaves-form">
+    <label>Nombre del computador<input id="llave-nombre" required maxlength="60" autocomplete="off" placeholder="Notebook del trabajo"></label>
+    <button class="principal">Crear llave</button>
+  </form>
+  <div id="llave-nueva" hidden>
+    <p><strong>Llave creada.</strong> Cópiala ahora: no se vuelve a mostrar. No la pegues en un chat ni la compartas.</p>
+    <button type="button" id="llave-copiar" class="principal">Copiar llave</button>
+    <ol>
+      <li>Si ese computador no tiene Bitácora, instálala en Claude Code: <code>/plugin marketplace add rborlone/claude-bitacora-context</code> y <code>/plugin install bitacora@bitacora-context</code>. Luego abre una sesión nueva.</li>
+      <li>Con la llave copiada, dile a Claude: <strong>«conecta mis notas de Bitácora»</strong>.</li>
+    </ol>
+  </div>
+  <p id="llaves-error" role="alert"></p>
+  <menu><button type="button" id="llaves-cerrar">Cerrar</button></menu>
 </dialog>
 <dialog id="personas" aria-labelledby="personas-titulo">
   <h2 id="personas-titulo">Personas</h2>

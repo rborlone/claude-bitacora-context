@@ -20,7 +20,7 @@ export function clienteNube({ url, token, espera = 15000, reintentos = 1 }) {
       throw err;
     }
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(`La nube respondió ${r.status}: ${j.error || r.statusText}`);
+    if (!r.ok) throw Object.assign(new Error(`La nube respondió ${r.status}: ${j.error || r.statusText}`), { estado: r.status });
     return j.resultado;
   }
   async function llamar(op, args) {

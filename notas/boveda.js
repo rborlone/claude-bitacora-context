@@ -206,6 +206,11 @@ export function abrirBoveda(ruta) {
 
     // --- para sincronizar con la nube ---
     leerTexto,
+    // Con el nombre exacto: en macOS y Windows, "Plan.md" también encuentra a "PLAN.md".
+    existe(rel) {
+      const abs = absoluta(rel);
+      return existsSync(abs) && readdirSync(dirname(abs)).some(n => n.normalize('NFC') === nombreDe(rel).normalize('NFC'));
+    },
     // La versión de cada nota, o `ilegible` si no está en UTF-8.
     versiones() {
       return escanear().notas.map(ruta => {

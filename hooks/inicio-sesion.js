@@ -22,6 +22,7 @@ try {
   const lineas = [
     '# Bitácora: memoria persistente (servidor MCP "bitacora")',
     'Herramientas: bitacora_buscar (memorias + conversaciones pasadas, incluso compactadas + documentación indexada), bitacora_guardar, bitacora_indexar, bitacora_recientes, bitacora_olvidar, bitacora_modo (local o nube por proyecto).',
+    'Notas del usuario en markdown: bitacora_notas (listar y buscar), bitacora_nota_leer, bitacora_nota_escribir, bitacora_nota_organizar, bitacora_nota_importar (archivos .md), bitacora_notas_abrir (la app), bitacora_notas_conectar.',
     'Antes de preguntar algo que pudo tratarse en otra sesión, búscalo. Guarda decisiones, hechos y preferencias que valga la pena recordar.',
   ];
   if (memorias.length) {

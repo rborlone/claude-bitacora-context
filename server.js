@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { abrirAlmacen } from './almacen.js';
 import { infoProyecto, proyectoDesdeTexto } from './proyecto.js';
+import { herramientasNotas } from './notas/claude.js';
 import { indexarFuente, quitarFuente, listarFuentes, reindexarTodo } from './documentos.js';
 
 const VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
@@ -153,6 +154,7 @@ const herramientas = [
       return lineas.join('\n');
     },
   },
+  ...herramientasNotas({ db, config: almacen.config, base: proyectoActual.raiz || dirActual }),
 ];
 
 // undefined = sin filtro (todos los proyectos).
@@ -176,7 +178,9 @@ async function atender(msg) {
         instructions: 'Memoria persistente entre sesiones. Busca con bitacora_buscar antes de preguntar al usuario algo ' +
           'que pudo tratarse antes (también busca en la documentación indexada); guarda con bitacora_guardar las decisiones, ' +
           'hechos y preferencias que valga la pena recordar; indexa con bitacora_indexar la documentación en markdown que se consulte seguido. ' +
-          'Con bitacora_modo el usuario elige si un proyecto vive en local o en la nube.',
+          'Con bitacora_modo el usuario elige si un proyecto vive en local o en la nube. ' +
+          'Las notas del usuario (markdown, por proyectos) se listan y buscan con bitacora_notas, se leen con bitacora_nota_leer y se cambian con ' +
+          'bitacora_nota_escribir cuando pida anotar algo, y los archivos .md se copian con bitacora_nota_importar; son suyas, así que no guardes ahí tus propios recuerdos.',
       });
     case 'ping':
       return responder(id, {});
