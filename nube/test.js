@@ -398,6 +398,20 @@ for (const ruta of ['/api/arbol', '/api/personas', '/api/llaves']) assert.equal(
 await conLlave(llave, 'notasEscribir', { ruta: 'Ll/De Claude.md', texto: 'a', claude: true, equipo: 'x', autor: 'jefa@x.cl' });
 await conLlave(llave, 'notasEscribir', { ruta: 'Ll/A mano.md', texto: 'a', equipo: 'x' });
 assert.deepEqual([await resumen(eva, 'Ll/De Claude.md'), await resumen(eva, 'Ll/A mano.md')], [['crear:claude:eva@x.cl'], ['crear:eva@x.cl']]);
+// Claude, con la llave: ve y cambia solo lo de su dueña, y queda a nombre de los dos.
+const bov = async (metodo, args) => conLlave(llave, 'notasBoveda', { metodo, args, claude: true, equipo: 'x', autor: 'jefa@x.cl' });
+const arbolEva = (await bov('arbol')).resultado;
+assert.ok(arbolEva.notas.length && arbolEva.notas.every(x => /^(H|Nuevo|Ll)\//.test(x.ruta)) && !JSON.stringify(arbolEva).includes('Secreto'));
+assert.ok((await bov('buscar', { consulta: 'a' })).resultado.every(x => /^(H|Nuevo|Ll)\//.test(x.ruta)));
+assert.equal((await bov('crear', { ruta: 'Ll/Directa.md', texto: 'hola' })).estado, 200);
+assert.deepEqual(await resumen(eva, 'Ll/Directa.md'), ['crear:claude:eva@x.cl']);
+for (const [estado, metodo, args] of [
+  [403, 'leer', 'Secreto/Plan.md'], [403, 'leer', 'Secreto/NoExiste.md'], [403, 'crear', { ruta: 'Secreto/x.md', texto: 'x' }], [403, 'crear', { ruta: 'suelta.md', texto: 'x' }],
+  [403, 'guardar', { ruta: 'Secreto/Plan.md', texto: 'x', version: 'x' }], [403, 'crearProyecto', { nombre: 'Mío' }], [403, 'mover', { desde: 'Ll/Directa.md', hacia: 'Secreto/Directa.md' }],
+  [403, 'mover', { desde: 'Secreto/Plan.md', hacia: 'Ll/Plan.md' }], [403, 'borrar', { ruta: 'Secreto/Plan.md' }], [400, 'borrar', { ruta: 'Ll' }], [400, 'mover', { desde: 'Ll', hacia: 'Otro2' }],
+  [400, 'restaurar', { ruta: 'Ll/Directa.md' }], [400, 'historial', 'Ll/Directa.md'], [400, 'constructor', {}],
+]) assert.equal((await bov(metodo, args)).estado, estado, `${metodo} ${JSON.stringify(args)}`);
+assert.equal((await bov('borrar', { ruta: 'Ll/Directa.md' })).estado, 200);
 // Cada una anula solo las suyas; al quitar el acceso deja de servir, y no revive si se devuelve.
 await jefa.api('POST', '/api/anular-llave', { id: suya.id });
 let rl = (await conLlave(llave, 'notasRevision')).resultado;

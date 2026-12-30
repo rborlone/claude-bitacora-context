@@ -3,11 +3,10 @@
 // Si ya está abierta con la misma carpeta, solo vuelve a mostrarla.
 // Con "notas_nube": true en la configuración, sincroniza la carpeta con la nube mientras está abierta.
 // La carpeta es, en orden: el argumento, BITACORA_NOTAS, "notas" en ~/.bitacora/config.json o ~/Bitacora.
-import { spawn } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { abrir } from './db.js';
 import { leerConfig } from './config.js';
-import { VERSION, abrirNotas, anotarApp, appAbierta, carpetaNotas, cerrarApp, olvidarApp } from './notas/local.js';
+import { VERSION, abrirEnNavegador, abrirNotas, anotarApp, appAbierta, carpetaNotas, cerrarApp, olvidarApp } from './notas/local.js';
 import { conectar } from './notas/conectar.js';
 import { iniciarServidor } from './notas/servidor.js';
 
@@ -30,9 +29,7 @@ if (args.includes('--conectar')) { // con la llave personal copiada desde la app
 const config = leerConfig();
 const carpeta = carpetaNotas(config, args.find(a => !a.startsWith('--')));
 const mostrar = url => {
-  if (args.includes('--no-abrir')) return;
-  const [cmd, ...a] = process.platform === 'darwin' ? ['open', url] : process.platform === 'win32' ? ['explorer', url] : ['xdg-open', url];
-  spawn(cmd, a, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+  if (!args.includes('--no-abrir')) abrirEnNavegador(url);
 };
 if (args.includes('--cerrar')) {
   console.log(await cerrarApp() ? 'La app de notas se cerró.' : 'La app de notas no estaba abierta.');

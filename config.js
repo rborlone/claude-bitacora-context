@@ -3,7 +3,8 @@
 // - modo: dónde viven los proyectos que no tienen un modo propio (por defecto "local").
 // - historial: con "local", las conversaciones quedan siempre en la máquina y a la nube suben solo las memorias.
 // - notas: carpeta de la app de notas (por defecto ~/Bitacora).
-// - notas_nube: con true, la app de notas sincroniza esa carpeta con la nube (por defecto false).
+// - notas_nube: con true, la carpeta de notas se sincroniza con la nube; con false, las notas quedan solo en este equipo. Sin definir,
+//   Claude usa las notas en línea si el modo es "nube", y la carpeta no se sube.
 // - notas_filtrar_secretos: con false, también sube las notas que parecen tener contraseñas o claves.
 // - url_notas y token_notas: la llave personal de las notas en línea (la escribe notas/conectar.js). Si están, se usan para las
 //   notas en vez de url y token.
@@ -35,6 +36,7 @@ export function leerConfig(ruta = RUTA_CONFIG) {
     urlNotas: (c.url_notas || '').replace(/\/+$/, ''),
     tokenNotas: c.token_notas || '',
     notasNube: c.notas_nube === true,
+    notasLocales: c.notas_nube === false,
     notasFiltrarSecretos: c.notas_filtrar_secretos !== false,
     notas: e.BITACORA_NOTAS || c.notas || '',
     historial: (e.BITACORA_HISTORIAL || c.historial) === 'local' ? 'local' : 'nube',

@@ -13,7 +13,7 @@ export function crearSincronizador({ db, boveda, nube, tieneSecretos = () => fal
   let visto = null;
 
   // Devuelve { subidas, bajadas, borradas, conflictos, avisos }, o null si nada cambió desde la última vez.
-  return async function sincronizar({ confirmarBorrados = false, claude = false } = {}) {
+  return async function sincronizar({ confirmarBorrados = false } = {}) {
     const huella = `${boveda.revision()}|${await nube.notasRevision()}`;
     if (huella === visto && !confirmarBorrados) return null;
     const r = { subidas: 0, bajadas: 0, borradas: 0, conflictos: [], avisos: [] };
@@ -34,7 +34,7 @@ export function crearSincronizador({ db, boveda, nube, tieneSecretos = () => fal
     async function subir(ruta, disco, baseNube) {
       const { texto, version } = boveda.leerTexto(disco.ruta);
       if (tieneSecretos(texto)) { r.avisos.push(`${ruta}: no se subió porque parece tener una contraseña o clave`); return; }
-      fijar(ruta, (await nube.notasEscribir({ ruta, texto, base: baseNube, equipo, claude })).version);
+      fijar(ruta, (await nube.notasEscribir({ ruta, texto, base: baseNube, equipo })).version);
       r.subidas++;
       return version;
     }
@@ -57,7 +57,7 @@ export function crearSincronizador({ db, boveda, nube, tieneSecretos = () => fal
         if (b !== enLinea) return bajar(ruta); // nueva en la nube, o editada allá y borrada aquí: gana la edición
         if (frenar) return;
         if (boveda.existe(ruta)) return; // la creó otro proceso de este equipo mientras se revisaba
-        await nube.notasBorrar({ ruta, base: enLinea, equipo, claude });
+        await nube.notasBorrar({ ruta, base: enLinea, equipo });
         fijar(ruta, null);
         r.borradas++;
         return;

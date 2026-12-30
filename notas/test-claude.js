@@ -1,4 +1,4 @@
-// Pruebas de las herramientas de notas para Claude: sobre una carpeta temporal, sincronizada con el Worker real sobre un D1 simulado.
+// Pruebas de las herramientas de notas para Claude: en línea, con el Worker real sobre un D1 simulado, y en una carpeta temporal.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -39,35 +39,42 @@ const servidor = createServer(async (req, res) => {
   res.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
 });
 await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
-const config = { url: `http://127.0.0.1:${servidor.address().port}`, token: TOKEN, notas: join(tmp, 'notas'), notasNube: true, notasFiltrarSecretos: true };
+const config = { url: `http://127.0.0.1:${servidor.address().port}`, token: TOKEN, notas: join(tmp, 'notas'), notasNube: true, modo: 'nube', notasFiltrarSecretos: true };
 const nube = clienteNube(config);
-let abiertas = 0;
-const hacer = c => { const h = herramientasNotas({ db: abrir(), config: c, abrirApp: async () => { abiertas++; }, base: tmp }); return (n, a = {}) => h.find(x => x.name === n).run(a); };
+let abiertas = 0, web = '';
+const hacer = c => { const h = herramientasNotas({ db: abrir(), config: c, abrirApp: async () => { abiertas++; }, abrirWeb: u => { web = u; }, base: tmp }); return (n, a = {}) => h.find(x => x.name === n).run(a); };
 const usar = hacer(config);
 const escribir = a => usar('bitacora_nota_escribir', a), organizar = a => usar('bitacora_nota_organizar', a);
-const disco = r => readFileSync(join(tmp, 'notas', r), 'utf8');
+const disco = r => readFileSync(join(tmp, 'notas', r), 'utf8'), linea = async r => (await nube.notasLeer({ ruta: r }))?.texto;
 const autores = ruta => remota.prepare('SELECT accion, autor FROM notas_historial WHERE ruta = ? ORDER BY id').all(ruta).map(f => `${f.accion}:${f.autor.split(':')[0]}`);
 
-const local = hacer({ ...config, notas: join(tmp, 'nada'), notasNube: false });
+// --- solo en este equipo, sin nube ---
+const cLocal = { ...config, notas: join(tmp, 'local'), notasNube: false, modo: 'local' };
+const local = hacer(cLocal);
 assert.match(await local('bitacora_notas'), /Todavía no hay notas/);
-assert.ok(!existsSync(join(tmp, 'nada')), 'consultar no crea la carpeta');
+assert.ok(!existsSync(join(tmp, 'local')), 'consultar no crea la carpeta');
+await local('bitacora_nota_organizar', { accion: 'crear_proyecto', ruta: 'Casa' });
+await local('bitacora_nota_escribir', { ruta: 'Casa/Lista', accion: 'crear', texto: '- pan' });
+await local('bitacora_nota_escribir', { ruta: 'lista', accion: 'agregar', texto: '- leche' });
+assert.equal(readFileSync(join(tmp, 'local/Casa/Lista.md'), 'utf8'), '- pan\n- leche\n');
+assert.match(await local('bitacora_notas', { consulta: 'leche' }), /Casa\/Lista\.md/);
+assert.match(await local('bitacora_nota_organizar', { accion: 'borrar', ruta: 'lista' }), /Quedó en \.papelera/);
+assert.equal((await nube.notasLista()).length, 0, 'nada sale del equipo');
+await hacer({ ...cLocal, modo: 'nube', notasLocales: true })('bitacora_nota_escribir', { ruta: 'Casa/Diario', accion: 'crear', texto: 'x' });
+assert.equal((await nube.notasLista()).length, 0, 'con "notas_nube": false tampoco');
 
-assert.match(await organizar({ accion: 'crear_proyecto', ruta: 'Web' }), /Web\/Inicio\.md/);
+// --- en línea, sin carpeta ---
+assert.match(await organizar({ accion: 'crear_proyecto', ruta: 'Web' }), /creado en línea[\s\S]*Web\/Inicio\.md/);
 await assert.rejects(escribir({ ruta: 'Wbe/Plan', accion: 'crear', texto: 'x' }), /No existe el proyecto "Wbe"\. Proyectos: Web/);
-assert.match(await escribir({ ruta: 'Web/Plan', accion: 'crear', texto: '# Plan\n\n## Tareas\n- una' }), /Nota creada: Web\/Plan\.md$/);
-await assert.rejects(escribir({ ruta: 'Web/Plan', accion: 'crear', texto: 'x' }), e => e.estado === 409);
+assert.match(await escribir({ ruta: 'Web/Plan', accion: 'crear', texto: '# Plan\n\n## Tareas\n- una' }), /Nota creada en línea: Web\/Plan\.md$/);
+await assert.rejects(escribir({ ruta: 'Web/Plan', accion: 'crear', texto: 'x' }), e => e.estado === 409 && /^Ya existe/.test(e.message));
 await escribir({ ruta: 'plan', accion: 'agregar', seccion: 'Tareas', texto: '- dos' });
-assert.equal(disco('Web/Plan.md'), '# Plan\n\n## Tareas\n- una\n- dos\n');
-assert.equal((await nube.notasLeer({ ruta: 'Web/Plan.md' })).texto, disco('Web/Plan.md'), 'queda en la nube');
-assert.deepEqual(autores('Web/Plan.md'), ['crear:claude'], 'el historial dice que fue Claude');
-
-// Lo que cambia la persona no queda a nombre de Claude, y lo que hay en la nube se ve antes de escribir.
-writeFileSync(join(tmp, 'notas/Web/Mia.md'), 'mía');
+assert.equal(await linea('Web/Plan.md'), '# Plan\n\n## Tareas\n- una\n- dos\n');
+assert.ok(autores('Web/Plan.md')[0] === 'crear:claude' && autores('Web/Plan.md').every(a => a.endsWith(':claude')), 'el historial dice que fue Claude');
 await nube.notasEscribir({ ruta: 'Web/Otro.md', texto: 'desde otro equipo #idea', equipo: 'linux' });
 await escribir({ ruta: 'Web/Plan', accion: 'reemplazar', buscar: '- una', texto: '- [[Otro]]' });
-assert.deepEqual([autores('Web/Mia.md'), autores('Web/Otro.md')], [['crear:equipo'], ['crear:equipo']]);
 assert.match(await usar('bitacora_notas', { consulta: 'equipo #idea' }), /Web\/Otro\.md\n {2}desde otro equipo/);
-assert.match(await usar('bitacora_notas'), /Proyectos: Web\n\n## Notas \(4\)[\s\S]*Web\/Otro\.md {2}#idea/);
+assert.match(await usar('bitacora_notas'), /en línea\.\nProyectos: Web\n\n## Notas \(3\)[\s\S]*Web\/Otro\.md {2}#idea/);
 assert.match(await usar('bitacora_nota_leer', { ruta: 'Web/Otro' }), /La enlazan: Web\/Plan\.md\n--- texto de la nota ---\ndesde otro equipo/);
 
 await assert.rejects(escribir({ ruta: 'plan', accion: 'reemplazar', buscar: 'nada', texto: 'x' }), /no está en la nota/);
@@ -75,31 +82,65 @@ await assert.rejects(escribir({ ruta: 'plan', accion: 'reemplazar', buscar: '- '
 await assert.rejects(escribir({ ruta: 'plan', accion: 'reescribir', texto: 'x' }), /lee la nota de nuevo/);
 const version = /Versión: (\w+)/.exec(await usar('bitacora_nota_leer', { ruta: 'plan' }))[1];
 await escribir({ ruta: 'plan', accion: 'reescribir', texto: '# Nuevo [[Otro]]\n', version });
-assert.equal(disco('Web/Plan.md'), '# Nuevo [[Otro]]\n');
-writeFileSync(join(tmp, 'notas/Web/Win.md'), 'a\r\nb\r\n');
+assert.equal(await linea('Web/Plan.md'), '# Nuevo [[Otro]]\n');
+await nube.notasEscribir({ ruta: 'Web/Win.md', texto: 'a\r\nb\r\n' });
 await escribir({ ruta: 'win', accion: 'reemplazar', buscar: 'a\nb', texto: 'a\nc' });
-assert.equal(disco('Web/Win.md'), 'a\r\nc\r\n', 'conserva los saltos de línea');
+assert.equal(await linea('Web/Win.md'), 'a\r\nc\r\n', 'conserva los saltos de línea');
 
 // Mover y borrar.
 assert.match(await organizar({ accion: 'mover', ruta: 'otro', hacia: 'Web/docs/Guía' }), /Quedó en Web\/docs\/Guía\.md\. Se corrigieron enlaces en 1/);
-assert.equal((await nube.notasLeer({ ruta: 'Web/Plan.md' })).texto, '# Nuevo [[Guía]]\n');
+assert.equal(await linea('Web/Plan.md'), '# Nuevo [[Guía]]\n');
 await assert.rejects(organizar({ accion: 'mover', ruta: 'Web', hacia: 'Sitio' }), /desde la app/);
 await assert.rejects(organizar({ accion: 'borrar', ruta: 'Web' }), /desde la app/);
 await assert.rejects(organizar({ accion: 'borrar', ruta: 'Web/docs' }), /Solo se borran notas/);
-assert.match(await organizar({ accion: 'borrar', ruta: 'Web/docs/Guía' }), /Se borró Web\/docs\/Guía\.md\. Quedó en \.papelera/);
+assert.match(await organizar({ accion: 'borrar', ruta: 'Web/docs/Guía' }), /Se borró Web\/docs\/Guía\.md\. .*"Notas borradas"/);
 assert.equal(await nube.notasLeer({ ruta: 'Web/docs/Guía.md' }), null);
-assert.deepEqual(autores('Web/docs/Guía.md').at(-1), 'borrar:claude');
+assert.match(autores('Web/docs/Guía.md').at(-1), /borrar:claude/);
 for (const ruta of ['../x', 'Web/../../x', '.papelera/x', '']) for (const accion of ['crear', 'agregar']) await assert.rejects(escribir({ ruta, accion, texto: 'x' }));
 await assert.rejects(usar('bitacora_nota_leer', { ruta: '../x.db' }), /No existe la nota/);
+// La API tampoco deja tocar proyectos completos, ni llamar a otra cosa.
+for (const [metodo, args] of [['mover', { desde: 'Web', hacia: 'Sitio' }], ['borrar', { ruta: 'Web' }], ['mover', { desde: 'Web/docs', hacia: 'Docs' }], ['restaurar', {}], ['constructor', {}], ['leer', undefined], [undefined, {}]]) {
+  await assert.rejects(nube.notasBoveda({ metodo, args }), e => e.estado === 400);
+}
 
-// Sin red el cambio queda en el equipo y sube después; con contraseñas no sube.
-caida = true;
-assert.match(await escribir({ ruta: 'plan', accion: 'agregar', texto: 'sin red' }), /Nota actualizada[\s\S]*⚠ No se pudo sincronizar/);
-caida = false;
-await usar('bitacora_notas');
-assert.match((await nube.notasLeer({ ruta: 'Web/Plan.md' })).texto, /sin red/);
-assert.match(await escribir({ ruta: 'Web/Clave', accion: 'crear', texto: 'password=Sup3rS3creta!' }), /no se subió porque parece tener una contraseña/);
+// Con contraseñas no se guarda; sin red, el error lo dice y nada queda a medias en el equipo.
+await assert.rejects(escribir({ ruta: 'Web/Clave', accion: 'crear', texto: 'password=Sup3rS3creta!' }), /No se guardó: el texto parece tener una contraseña/);
 assert.equal(await nube.notasLeer({ ruta: 'Web/Clave.md' }), null);
+await hacer({ ...config, notasFiltrarSecretos: false })('bitacora_nota_escribir', { ruta: 'Web/Clave', accion: 'crear', texto: 'password=Sup3rS3creta!' });
+assert.match(await linea('Web/Clave.md'), /password/);
+caida = true;
+await assert.rejects(escribir({ ruta: 'plan', accion: 'agregar', texto: 'sin red' }), /No se pudo conectar con la nube/);
+caida = false;
+assert.ok(!existsSync(join(tmp, 'notas')), 'trabajar en línea no crea la carpeta');
+// La nube todavía no se ha vuelto a publicar.
+const fetchApi = api.fetch;
+api.fetch = async () => new Response(JSON.stringify({ error: 'Operación desconocida: notasBoveda' }), { status: 400 });
+await assert.rejects(usar('bitacora_notas'), /versión anterior de Bitácora/);
+api.fetch = fetchApi;
+
+// --- en línea, con la carpeta como copia ---
+mkdirSync(join(tmp, 'notas/Web'), { recursive: true }); mkdirSync(join(tmp, 'notas/Privado'));
+writeFileSync(join(tmp, 'notas/Web/Mia.md'), 'mía');
+writeFileSync(join(tmp, 'notas/Privado/.bitacora.json'), '{"modo":"local"}'); writeFileSync(join(tmp, 'notas/Privado/Plan.md'), 'secreto');
+assert.match(await usar('bitacora_notas'), /Solo en este equipo, en .*: Privado\n[\s\S]*Web\/Mia\.md/, 'lo editado en la carpeta se ve');
+assert.deepEqual(autores('Web/Mia.md'), ['crear:equipo'], 'lo de la persona no queda a nombre de Claude');
+assert.equal(disco('Web/Plan.md'), '# Nuevo [[Guía]]\n', 'baja a la carpeta');
+await escribir({ ruta: 'mia', accion: 'agregar', texto: 'de Claude' });
+await usar('bitacora_notas'); // espera la copia, que sigue en segundo plano
+assert.equal(disco('Web/Mia.md'), 'mía\n\nde Claude\n');
+await assert.rejects(escribir({ ruta: 'Privado/Otra', accion: 'crear', texto: 'x' }), /solo en este equipo/);
+await assert.rejects(organizar({ accion: 'crear_proyecto', ruta: 'Privado' }), /solo en este equipo/);
+assert.ok(!(await nube.notasLista()).some(n => n.ruta.startsWith('Privado')));
+
+// --- un equipo con la bitácora en la nube y notas que nunca se sincronizaron ---
+const suelto = hacer({ ...config, notas: join(tmp, 'suelta'), notasNube: false });
+mkdirSync(join(tmp, 'suelta/RN/EV'), { recursive: true }); writeFileSync(join(tmp, 'suelta/RN/EV/Tabla.md'), 'columnas'); writeFileSync(join(tmp, 'suelta/Inicio.md'), 'hola');
+assert.match(await suelto('bitacora_notas'), /Web\/Plan\.md[\s\S]*⚠ En .*suelta hay 1 nota que no está en línea: RN\/EV\/Tabla\.md/);
+assert.equal(await linea('RN/EV/Tabla.md'), undefined, 'avisa, pero no sube nada por su cuenta');
+await suelto('bitacora_nota_organizar', { accion: 'crear_proyecto', ruta: 'RN' });
+assert.match(await suelto('bitacora_nota_importar', { desde: [join(tmp, 'suelta/RN')], hacia: 'RN' }), /Importadas \(1\)/);
+assert.equal(await linea('RN/EV/Tabla.md'), 'columnas');
+assert.ok(!/⚠/.test(await suelto('bitacora_notas')));
 
 // Una nota creada por otro proceso mientras se revisaba la carpeta no se borra en la nube.
 const b = abrirBoveda(join(tmp, 'carrera')), db2 = new DatabaseSync(':memory:');
@@ -117,17 +158,25 @@ assert.equal((await nube.notasLeer({ ruta: 'Web/Justo.md' }))?.texto, 'justo');
 // --- importar ---
 const poner = (r, t) => { mkdirSync(join(tmp, 'repo', r, '..'), { recursive: true }); writeFileSync(join(tmp, 'repo', r), t); };
 poner('docs/Inicio.md', '# Portada\r\n'); poner('docs/sub/Uso.md', 'ver [inicio](../Inicio.md)'); poner('docs/a: b?.md', 'x'); poner('docs/foto.png', 'x');
-poner('docs/node_modules/x.md', 'x'); poner('docs/.oculta.md', 'x'); poner('docs/latin.md', Buffer.from([0xe1, 0x20])); poner('Suelto.MD', 'suelto');
+poner('docs/node_modules/x.md', 'x'); poner('docs/.oculta.md', 'x'); poner('docs/latin.md', Buffer.from([0xe1, 0x20])); poner('docs/clave.md', 'password=Sup3rS3creta!'); poner('Suelto.MD', 'suelto');
 await organizar({ accion: 'crear_proyecto', ruta: 'Docs' });
 let imp = await usar('bitacora_nota_importar', { desde: ['repo/docs', join(tmp, 'repo/Suelto.MD')], hacia: 'Docs' });
-assert.match(imp, /Importadas \(4\)[\s\S]*a: b\?\.md → a- b-\.md[\s\S]*UTF-8 y no se copiaron \(1\):\n- latin\.md[\s\S]*no son \.md y no se copiaron: 1/);
-assert.equal(disco('Docs/Inicio.md'), '# Portada\r\n', 'reemplaza el Inicio vacío del proyecto nuevo, tal cual');
+assert.match(imp, /Importadas \(4\)[\s\S]*a: b\?\.md → a- b-\.md[\s\S]*UTF-8 y no se copiaron \(1\):\n- latin\.md[\s\S]*clave y no se copiaron \(1\):\n- Docs\/clave\.md[\s\S]*no son \.md y no se copiaron: 1/);
+assert.equal(await linea('Docs/Inicio.md'), '# Portada\r\n', 'reemplaza el Inicio vacío del proyecto nuevo, tal cual');
 assert.equal((await nube.notasLeer({ ruta: 'Docs/sub/Uso.md' })).texto, 'ver [inicio](../Inicio.md)');
 writeFileSync(join(tmp, 'repo/docs/sub/Uso.md'), 'otra versión');
 imp = await usar('bitacora_nota_importar', { desde: ['repo/docs/sub'], hacia: 'Docs/sub' });
 assert.match(imp, /No se importó ninguna nota\.\nYa existían y no se tocaron \(1\)/);
-assert.match(disco('Docs/sub/Uso.md'), /^ver/);
-for (const [desde, hacia, error] of [[['repo/nada'], 'Docs', /No existe: repo/], [['repo/docs'], 'Dosc', /No existe el proyecto/], [['notas/Web'], 'Docs', /ya está en la carpeta/], [['.'], 'Docs', /ya está en la carpeta/], [[], '', /destino/]]) {
+assert.match(await linea('Docs/sub/Uso.md'), /^ver/);
+// Si se corta a la mitad, dice qué faltó, y al repetir se completa.
+for (let i = 0; i < 20; i++) poner(`muchas/n${i}.md`, 'x');
+let creadas = 0;
+api.fetch = async (req, env) => { const c = await req.clone().json(); return c.args?.metodo === 'crear' && ++creadas > 8 ? new Response('{"error":"se cayó"}', { status: 500 }) : fetchApi(req, env); };
+assert.match(await usar('bitacora_nota_importar', { desde: ['repo/muchas'], hacia: 'Docs/muchas' }), /Importadas \(8\)[\s\S]*Faltaron por un error \(La nube respondió 500: se cayó\).*\(12\)/);
+api.fetch = fetchApi;
+assert.match(await usar('bitacora_nota_importar', { desde: ['repo/muchas'], hacia: 'Docs/muchas' }), /Importadas \(12\)[\s\S]*Ya existían y no se tocaron \(8\)/);
+await assert.rejects(local('bitacora_nota_importar', { desde: ['local/Casa'], hacia: 'Casa' }), /ya está en la carpeta/);
+for (const [desde, hacia, error] of [[['repo/nada'], 'Docs', /No existe: repo/], [['repo/docs'], 'Dosc', /No existe el proyecto/], [[], '', /destino/]]) {
   await assert.rejects(usar('bitacora_nota_importar', { desde, hacia }), error);
 }
 
@@ -145,14 +194,17 @@ process.env.BITACORA_NOTAS = join(tmp, 'conectada');
 const nuevaMaquina = herramientasNotas({ db: abrir(), config: leerConfig(), abrirApp: async () => {}, conectarCon: () => conectar(` ${config.url}/#${LLAVE}\n`) });
 const salidaC = await nuevaMaquina.find(h => h.name === 'bitacora_notas_conectar').run({});
 assert.ok(/quedó conectado/.test(salidaC) && !salidaC.includes('bn_'), 'la llave no se le muestra a Claude');
-assert.ok(existsSync(join(tmp, 'conectada/Docs/sub/Uso.md')), 'baja las notas');
+assert.match(salidaC, /Hay \d+ notas en línea/);
+assert.ok(!existsSync(join(tmp, 'conectada')), 'no necesita una carpeta');
 const guardada = JSON.parse(readFileSync(join(tmp, 'config.json'), 'utf8'));
 assert.deepEqual([guardada.otra, guardada.token_notas, guardada.notas_nube], [1, LLAVE, true]);
 if (process.platform !== 'win32') assert.equal(statSync(join(tmp, 'config.json')).mode & 0o777, 0o600);
 api.fetch = apiReal; rmSync(join(tmp, 'config.json')); delete process.env.BITACORA_NOTAS;
 
 await usar('bitacora_notas_abrir');
-assert.equal(abiertas, 1);
+assert.deepEqual([abiertas, web], [1, '']);
+await hacer({ ...config, urlNotas: 'https://notas.x' })('bitacora_notas_abrir');
+assert.deepEqual([abiertas, web], [1, 'https://notas.x'], 'si conoce la web, la abre');
 
 // --- la app de verdad: una sola a la vez, y se cierra desde otro proceso ---
 const correr = (...args) => new Promise(ok => {

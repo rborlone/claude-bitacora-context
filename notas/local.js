@@ -1,5 +1,6 @@
 // Las notas de este equipo: la carpeta, su índice para bitacora_buscar y la sincronización. Lo usan la app (notas.js) y
 // las herramientas de Claude (claude.js), que pueden estar abiertas a la vez.
+import { spawn } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
@@ -8,13 +9,11 @@ import { indexarFuente, listarFuentes } from '../documentos.js';
 import { clienteNube } from '../nube.js';
 import { filtrarSecretos } from '../secretos.js';
 import { abrirBoveda } from './boveda.js';
+import { accesoNotas } from './en-linea.js';
 import { crearSincronizador } from './sincronizar.js';
 
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 export const carpetaNotas = (config, ruta) => resolve((ruta || config.notas || join(homedir(), 'Bitacora')).replace(/^~(?=\/|$)/, homedir()));
-
-// Con una llave personal se entra a la app en línea, con los permisos de esa persona; si no, a la API, que lo permite todo.
-const accesoNotas = c => (c.tokenNotas && c.urlNotas ? { url: c.urlNotas, token: c.tokenNotas } : { url: c.url, token: c.token });
 
 export function abrirNotas({ db, config, carpeta = carpetaNotas(config), opcionesNube }) {
   const boveda = abrirBoveda(carpeta), acceso = accesoNotas(config);
@@ -31,6 +30,11 @@ export function abrirNotas({ db, config, carpeta = carpetaNotas(config), opcione
       })
       : null,
   };
+}
+
+export function abrirEnNavegador(url) {
+  const [cmd, ...a] = process.platform === 'darwin' ? ['open', url] : process.platform === 'win32' ? ['explorer', url] : ['xdg-open', url];
+  spawn(cmd, a, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
 }
 
 // --- la app abierta --- Su dirección lleva el token de la ejecución: el archivo solo lo puede leer el usuario.
