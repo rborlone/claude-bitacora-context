@@ -453,6 +453,31 @@ assert.ok(deEva.existe('H/Portada.md') && re.borradas === 0);
 await estados(jefa, [[200, 'GET', '/api/nota?ruta=H/Portada.md']]);
 servidorWeb.close();
 
+// --- memorias: solo las ve el administrador fijo ---
+await nube.guardar({ clave: 'm1', proyecto: '~/Proyectos/RN', tipo: 'hecho', creado: '2026-01-02T00:00:00.000Z', tags: 'tablas', texto: 'La tabla de evaluación relaciona contratos.' });
+await nube.guardar({ clave: 'm2', proyecto: 'github.com/yo/app', tipo: 'decision', creado: '2026-01-03T00:00:00.000Z', tags: '', texto: 'Se usa Serilog' });
+let lm = await jefa.api('GET', '/api/memorias');
+assert.deepEqual([lm.memorias.map(x => x.texto), lm.hayMas, lm.proyectos.map(x => x.n)], [['Se usa Serilog', 'La tabla de evaluación relaciona contratos.'], false, [1, 1]]);
+assert.equal((await jefa.api('GET', '/api/arbol')).yo.memorias, true);
+const buscarM = async x => (await jefa.api('GET', `/api/memorias?${x}`)).memorias.length;
+assert.deepEqual([await buscarM('q=evaluacion'), await buscarM('q=contr%20tabl'), await buscarM('q=contr%20serilog'), await buscarM('q=%22*%20('), await buscarM('tipo=decision'), await buscarM('proyecto=~/Proyectos/RN'), await buscarM('limite=1')], [1, 1, 0, 0, 1, 1, 1]);
+const mem = lm.memorias[1], cambio = { id: mem.id, texto: 'La tabla une evaluadores', tipo: 'nota', tags: 'x', previo: mem.texto };
+await jefa.api('POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'H', rol: 'editor' });
+await jefa.api('POST', '/api/general', { correo: 'ana@x.cl', general: true });
+globalThis.fetch = async () => respuestaGoogle(); pedidoGoogle = null;
+await ana.entrar('ana@x.cl'); await eva.entrar('eva@x.cl');
+globalThis.fetch = fetchReal;
+for (const n of [ana, eva]) {
+  assert.equal((await n.api('GET', '/api/arbol')).yo.memorias, undefined);
+  await estados(n, [[403, 'GET', '/api/memorias'], [403, 'PUT', '/api/memoria', cambio], [403, 'POST', '/api/borrar-memoria', { id: mem.id }]]);
+}
+await estados(new Navegador(), [[401, 'GET', '/api/memorias'], [401, 'POST', '/api/borrar-memoria', { id: mem.id }]]);
+await estados(jefa, [[400, 'PUT', '/api/memoria', { ...cambio, texto: ' ' }], [400, 'PUT', '/api/memoria', { ...cambio, tipo: 'x' }], [400, 'PUT', '/api/memoria', { ...cambio, id: 'x' }],
+  [409, 'PUT', '/api/memoria', { ...cambio, previo: 'otra cosa' }], [200, 'PUT', '/api/memoria', cambio], [409, 'PUT', '/api/memoria', cambio]]);
+assert.deepEqual((await nube.buscar({ consulta: 'evaluadores' })).memorias.map(x => [x.id, x.tipo, x.tags]), [[mem.id, 'nota', 'x']], 'Claude recibe la versión corregida');
+assert.equal((await nube.buscar({ consulta: 'contratos' })).memorias.length, 0);
+await estados(jefa, [[200, 'POST', '/api/borrar-memoria', { id: mem.id }], [404, 'POST', '/api/borrar-memoria', { id: mem.id }], [400, 'POST', '/api/borrar-memoria', {}]]);
+
 // Cerrar sesión la invalida de verdad.
 const copia = new Navegador();
 copia.galletas = new Map(jefa.galletas);

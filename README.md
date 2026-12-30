@@ -242,6 +242,15 @@ aparecen a su nombre. *Notas borradas*, abajo a la izquierda, permite recuperarl
 - Los cambios seguidos de una persona se juntan, hasta por 10 minutos. Pasados 90 días queda la última versión de cada día.
 - Si una nota pasa a otro proyecto, o se borra un proyecto completo, las versiones anteriores las ve solo el administrador general.
 
+### Memorias
+
+*Memorias*, arriba a la izquierda, muestra lo que Claude guardó en la bitácora, de todos los repositorios, y permite buscarlo, corregirlo y borrarlo. Lo
+que corriges es lo que Claude recibe después. *Convertir en nota* pasa el texto a una nota y deja en la memoria una línea que la enlaza. El buscador de
+la izquierda también las incluye.
+
+Solo las ve el administrador fijo: ni los demás administradores ni las llaves personales tienen acceso. Las memorias de proyectos en modo local no
+aparecen, porque no están en la nube.
+
 ### Copia en tu carpeta
 
 Es opcional: con `"notas_nube": true`, la carpeta `~/Bitacora` se mantiene igual a las notas en línea, para editarlas con otro programa o tener un
@@ -381,12 +390,14 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 | `notas/editor/` | Genera `vendor.js`; solo hace falta para actualizarlo (`npm install && npm run build`) |
 | `nube.js`, `nube/worker.js`, `configurar.js` | Cliente, API en la nube y su despliegue |
 | `nube/web.js`, `nube/acceso.js`, `configurar-web.js` | Notas en línea, login con Google y su despliegue |
-| `nube/permisos.js`, `nube/tokens.js` | Roles, personas y llaves personales |
+| `nube/permisos.js`, `nube/tokens.js`, `nube/memorias.js` | Roles y personas, llaves personales y memorias en la app |
 
 </details>
 
 ## Versiones
 
+- **0.8.0**: las memorias se ven, buscan, corrigen, borran y convierten en notas en la app en línea. Requiere volver a desplegar la app
+  (`npm run configurar-web`).
 - **0.7.0**: Claude lee y escribe las notas directo en línea, y la carpeta queda como copia opcional; grafo de notas; diagramas Mermaid y modelos
   DBML. Requiere volver a desplegar los dos Workers.
 - **0.6.0**: Claude lee, escribe e importa notas, y abre la app; llaves personales; historial de las notas en línea. Requiere volver a desplegar los
@@ -399,7 +410,7 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 
 ### Ideas para más adelante
 
-- Ver, corregir y borrar memorias y conversaciones en la misma app de notas
+- Fijar y archivar memorias, y ver las conversaciones en la misma app de notas
 - Imágenes en las notas en línea, notas diarias y plantillas
 - Búsqueda por significado, con embeddings locales
 - Resumen automático de cada sesión al compactar

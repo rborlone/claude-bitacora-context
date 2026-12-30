@@ -3,11 +3,13 @@
 import { adaptadorD1 } from './worker.js';
 import { configurado, irAGoogle, quienEntra, salir, volverDeGoogle } from './acceso.js';
 import { ESQUEMA_ACCESO, bovedaPara, equipoPara, personasPara } from './permisos.js';
+import { memoriasPara } from './memorias.js';
 import { ESQUEMA_TOKENS, quienConecta, tokensDe } from './tokens.js';
 import { CABECERAS, ErrorNotas, falla } from '../notas/comun.js';
+import { ESQUEMA } from '../motor.js';
 import { ESQUEMA_NOTAS } from '../notas/notas-d1.js';
 
-const ARCHIVOS = new Set(['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/grafo.js', '/diagramas.js', '/tema.js', '/estilo.css', '/LICENCIAS.txt']);
+const ARCHIVOS = new Set(['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/grafo.js', '/memorias.js', '/diagramas.js', '/tema.js', '/estilo.css', '/LICENCIAS.txt']);
 const MAX_CUERPO = 4_000_000;
 const json = (cuerpo, status = 200, extra = {}) => new Response(JSON.stringify(cuerpo), {
   status, headers: { ...CABECERAS, 'content-type': 'application/json; charset=utf-8', ...extra },
@@ -23,7 +25,7 @@ function paginaEntrar({ error = '', correo = '' } = {}, status = 200) {
   { status, headers: { ...CABECERAS, 'content-type': 'text/html; charset=utf-8' } });
 }
 
-// (notas, consulta, cuerpo, personas, llaves) → respuesta
+// (notas, consulta, cuerpo, personas, llaves, memorias) → respuesta
 const RUTAS = {
   'GET /api/arbol': b => b.arbol(),
   'GET /api/revision': async b => ({ rev: await b.revision() }),
@@ -47,6 +49,9 @@ const RUTAS = {
   'GET /api/llaves': (b, q, c, p, t) => t.listar(),
   'POST /api/llaves': (b, q, c, p, t) => t.crear(c),
   'POST /api/anular-llave': (b, q, c, p, t) => t.anular(c),
+  'GET /api/memorias': (b, q, c, p, t, m) => m.listar({ consulta: q.get('q'), proyecto: q.get('proyecto'), tipo: q.get('tipo'), limite: q.get('limite') }),
+  'PUT /api/memoria': (b, q, c, p, t, m) => m.corregir(c),
+  'POST /api/borrar-memoria': (b, q, c, p, t, m) => m.borrar(c),
 };
 async function leerCuerpo(req) {
   const texto = await req.text();
@@ -65,7 +70,7 @@ export default {
       const url = new URL(req.url), clave = `${req.method} ${url.pathname}`;
       const ad = adaptadorD1(env.DB);
       if (!esquemaListo) {
-        await env.DB.batch([...ESQUEMA_NOTAS, ...ESQUEMA_ACCESO, ...ESQUEMA_TOKENS].map(sql => env.DB.prepare(sql)));
+        await env.DB.batch([...ESQUEMA, ...ESQUEMA_NOTAS, ...ESQUEMA_ACCESO, ...ESQUEMA_TOKENS].map(sql => env.DB.prepare(sql)));
         esquemaListo = true;
       }
 
@@ -105,7 +110,7 @@ export default {
       if (!Object.hasOwn(RUTAS, clave)) return json({ error: 'No encontrado' }, 404);
 
       const cuerpo = req.method === 'GET' ? undefined : await leerCuerpo(req);
-      return json(await RUTAS[clave](bovedaPara(ad, persona), url.searchParams, cuerpo, personasPara(ad, env, persona), tokensDe(ad, persona)));
+      return json(await RUTAS[clave](bovedaPara(ad, persona), url.searchParams, cuerpo, personasPara(ad, env, persona), tokensDe(ad, persona), memoriasPara(ad, persona)));
     } catch (e) {
       if (e instanceof ErrorNotas) return json({ error: e.message }, e.estado);
       console.error(e);

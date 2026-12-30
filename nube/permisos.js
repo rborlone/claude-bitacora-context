@@ -23,7 +23,7 @@ export async function cargarPersona(ad, env, correo) {
   const filas = await ad.todos(`SELECT p.general, m.proyecto, m.rol FROM (SELECT ? AS correo) c
     LEFT JOIN personas p ON p.correo = c.correo LEFT JOIN permisos m ON m.correo = c.correo`, [correo]);
   return {
-    correo, general: esFijo(env, correo) || !!filas[0]?.general,
+    correo, fijo: esFijo(env, correo), general: esFijo(env, correo) || !!filas[0]?.general,
     roles: Object.fromEntries(filas.filter(f => f.proyecto).map(f => [f.proyecto, f.rol])),
   };
 }
@@ -61,8 +61,8 @@ export function bovedaPara(ad, persona, autor = persona.correo) {
   return {
     async arbol() {
       const a = await b.arbol();
-      const { correo, general, roles } = persona;
-      return { ...a, rev: `${a.rev}|${huella(persona)}`, enLinea: true, yo: { correo, general, administra: Object.keys(roles).filter(p => roles[p] === 'admin') } };
+      const { correo, general, fijo, roles } = persona;
+      return { ...a, rev: `${a.rev}|${huella(persona)}`, enLinea: true, yo: { correo, general, administra: Object.keys(roles).filter(p => roles[p] === 'admin'), ...(fijo && { memorias: true }) } };
     },
     async revision() { return `${await b.revision()}|${huella(persona)}`; },
     leer: ruta => b.leer(exigir(nfc(ruta))),
