@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Servidor MCP mínimo (stdio, JSON-RPC 2.0 por líneas) que expone la bitácora a Claude Code.
 import { createInterface } from 'node:readline';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import { abrirAlmacen } from './almacen.js';
 import { infoProyecto, proyectoDesdeTexto } from './proyecto.js';
+import { leerConfig } from './config.js';
 import { herramientasNotas } from './notas/claude.js';
+import { bovedaEnLinea, enLinea } from './notas/en-linea.js';
+import { carpetaNotas } from './notas/local.js';
 import { indexarFuente, quitarFuente, listarFuentes, reindexarTodo } from './documentos.js';
 
 const VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
@@ -60,18 +63,20 @@ const herramientas = [
     run: async a => {
       const incluirHistorial = a.incluir_historial ?? true;
       const incluirDocumentos = a.incluir_documentos ?? true;
-      const r = await almacen.buscar({
-        consulta: a.consulta, p: resolverProyecto(a.proyecto), limite: a.limite ?? 10, incluirHistorial, incluirDocumentos,
-      });
+      const [r, notas] = await Promise.all([
+        almacen.buscar({ consulta: a.consulta, p: resolverProyecto(a.proyecto), limite: a.limite ?? 10, incluirHistorial, incluirDocumentos }),
+        incluirDocumentos ? buscarNotas(a.consulta, a.limite ?? 10) : null,
+      ]);
       const mem = r.memorias.map(m => `#${m.id} [${m.tipo}] ${m.creado.slice(0, 10)} ${m.tags ? `(${m.tags}) ` : ''}${m.texto}`);
       const msj = r.mensajes.map(m => `${m.ts.slice(0, 16)} ${m.rol} · sesión ${m.sesion.slice(0, 8)} · ${m.proyecto}\n  ${m.fragmento}`);
       const salida = [`## Memorias (${mem.length})`, ...(mem.length ? mem : ['—'])];
       if (incluirHistorial) salida.push(`\n## Historial (${msj.length})`, ...(msj.length ? msj : ['—']));
       if (incluirDocumentos) {
-        const docs = r.documentos.map(d => `${d.titulo} · ${d.nombre ?? d.fuente}\n  ${d.ruta}\n  ${d.fragmento}`);
+        if (notas) salida.push(`\n## Notas en línea (${notas.lista.length})`, ...(notas.lista.length ? notas.lista.map(n => `${n.ruta}\n  ${n.linea}`) : ['—']));
+        const docs = r.documentos.filter(d => !notas?.repetido(d.ruta)).map(d => `${d.titulo} · ${d.nombre ?? d.fuente}\n  ${d.ruta}\n  ${d.fragmento}`);
         salida.push(`\n## Documentos (${docs.length})`, ...(docs.length ? docs : ['—']));
       }
-      return salida.join('\n') + avisos(r.avisos);
+      return salida.join('\n') + avisos([...r.avisos, ...(notas?.avisos ?? [])]);
     },
   },
   {
@@ -157,6 +162,19 @@ const herramientas = [
   ...herramientasNotas({ db, config: almacen.config, base: proyectoActual.raiz || dirActual }),
 ];
 
+// Las notas en línea, o null si están solo en este equipo (entonces se buscan como documentación).
+async function buscarNotas(consulta, limite) {
+  const config = leerConfig();
+  if (!enLinea(config)) return null;
+  let carpeta = carpetaNotas(config);
+  try { carpeta = realpathSync(carpeta); } catch {} // puede no existir
+  try {
+    const lista = await bovedaEnLinea(config, { espera: 8000 }).buscar({ consulta, limite });
+    const rutas = new Set(lista.map(n => n.ruta));
+    return { lista, avisos: [], repetido: ruta => rutas.has(relative(carpeta, ruta).replaceAll('\\', '/').normalize('NFC')) };
+  } catch (e) { return { lista: [], avisos: [`Notas en línea: ${e.message}`], repetido: () => false }; }
+}
+
 // undefined = sin filtro (todos los proyectos).
 function resolverProyecto(p) {
   if (p === '*') return undefined;
@@ -180,7 +198,13 @@ async function atender(msg) {
           'hechos y preferencias que valga la pena recordar; indexa con bitacora_indexar la documentación en markdown que se consulte seguido. ' +
           'Con bitacora_modo el usuario elige si un proyecto vive en local o en la nube. ' +
           'Las notas del usuario (markdown, por proyectos) se listan y buscan con bitacora_notas, se leen con bitacora_nota_leer y se cambian con ' +
-          'bitacora_nota_escribir cuando pida anotar algo, y los archivos .md se copian con bitacora_nota_importar; son suyas, así que no guardes ahí tus propios recuerdos.',
+          'bitacora_nota_escribir, y los archivos .md se copian con bitacora_nota_importar. ' +
+          'Cuando el usuario pida guardar algo en la bitácora, elige tú el formato: un dato corto va en bitacora_guardar; algo extenso (una tabla, un flujo, ' +
+          'un análisis) va en una nota del proyecto, que él puede ver y editar, y además en una memoria de una línea que diga qué nota es ("Detalle en la nota [[Proyecto/Nota]]"). ' +
+          'No copies el mismo contenido en los dos lados. Si falta el proyecto de notas, créalo con el nombre del repositorio, y dile siempre dónde quedó. ' +
+          'Si pide guardar "lo que hay" de un proyecto con documentos .md, cuéntale cuántos son y pregunta si los copias completos o guardas un resumen.' +
+          (almacen.ajustes(proyectoActual).modo === 'local' && enLinea(leerConfig())
+            ? ' Este proyecto está marcado como local y las notas están en línea: no pases información suya a las notas sin preguntarle al usuario.' : ''),
       });
     case 'ping':
       return responder(id, {});

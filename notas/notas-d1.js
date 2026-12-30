@@ -88,7 +88,20 @@ async function notasBorrar(ad, { ruta, base, equipo, claude }, autor = autorEqui
   return true;
 }
 
-export const OPERACIONES_NOTAS = { notasRevision, notasLista, notasLeer, notasEscribir, notasBorrar };
+// Las operaciones de bovedaD1 que usa Claude, por la API o con una llave personal. Los proyectos se renombran y borran solo desde
+// la app, para que sus permisos se actualicen.
+const METODOS = new Set(['arbol', 'leer', 'buscar', 'crear', 'guardar', 'crearProyecto', 'mover', 'borrar']);
+export function llamarBoveda(boveda, { metodo, args }) {
+  if (!METODOS.has(metodo)) falla(400, 'Operación desconocida');
+  const ruta = metodo === 'mover' ? args?.desde : metodo === 'borrar' ? args?.ruta : null;
+  if (typeof ruta === 'string' && !esNota(ruta) && (!ruta.includes('/') || (metodo === 'mover' && !args.hacia?.includes?.('/')))) {
+    falla(400, 'Los proyectos se renombran o borran desde la app, para que sus permisos se actualicen');
+  }
+  return boveda[metodo](args ?? {});
+}
+const notasBoveda = (ad, { equipo, claude, ...c }) => llamarBoveda(bovedaD1(ad, { autor: autorEquipo(equipo, claude) }), c);
+
+export const OPERACIONES_NOTAS = { notasRevision, notasLista, notasLeer, notasEscribir, notasBorrar, notasBoveda };
 
 // --- la app en línea ---
 // `ve(ruta)` dice qué puede ver la persona; lo demás es como si no existiera. Quien llama comprueba las rutas que recibe.

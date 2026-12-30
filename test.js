@@ -336,6 +336,11 @@ assert.match(await llamar('bitacora_nota_organizar', { accion: 'crear_proyecto',
 await llamar('bitacora_nota_escribir', { ruta: 'Demo/Idea', accion: 'crear', texto: 'Un ornitorrinco' });
 assert.match(await llamar('bitacora_nota_leer', { ruta: 'idea' }), /ornitorrinco/);
 assert.match(await llamar('bitacora_buscar', { consulta: 'ornitorrinco' }), /## Documentos \(1\)/, 'lo escrito se encuentra al tiro');
+// Con las notas en línea, bitacora_buscar también las encuentra, sin repetir la copia de la carpeta.
+writeFileSync(join(tmpSrv, 'config.json'), JSON.stringify({ notas_nube: true }));
+await nubeDirecta.notasEscribir({ ruta: 'Demo/Idea.md', texto: 'Un ornitorrinco en línea' });
+assert.match(await llamar('bitacora_buscar', { consulta: 'ornitorrinco' }), /## Notas en línea \(1\)\nDemo\/Idea\.md\n {2}Un ornitorrinco en línea\n\n## Documentos \(0\)/);
+rmSync(join(tmpSrv, 'config.json'));
 assert.match(await llamar('bitacora_nota_leer', { ruta: 'nada' }), /^Error: No existe la nota/);
 assert.equal((await rpc('tools/call', { name: 'nada' })).error.code, -32602);
 assert.ok(existsSync(join(tmpSrv, 'proyectos.json')), 'el registro queda junto a la base');

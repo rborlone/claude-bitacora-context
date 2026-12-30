@@ -4,7 +4,7 @@
 // - Editor de un proyecto ('editor'): crea, edita, mueve y borra notas dentro de él.
 // Quien no es administrador general no ve nada de los demás proyectos, ni siquiera si una nota existe.
 import { falla, validarRuta } from '../notas/comun.js';
-import { OPERACIONES_NOTAS, bovedaD1 } from '../notas/notas-d1.js';
+import { OPERACIONES_NOTAS, bovedaD1, llamarBoveda } from '../notas/notas-d1.js';
 import { proyectoDe } from '../notas/web/enlaces.js';
 
 export const ESQUEMA_ACCESO = [
@@ -46,13 +46,14 @@ export function equipoPara(ad, persona) {
     notasLeer: a => o.notasLeer(ad, { ruta: exigir(nfc(a.ruta)) }),
     notasEscribir: a => o.notasEscribir(ad, { ruta: exigir(nfc(a.ruta)), texto: a.texto, base: a.base ?? null }, autor(a.claude)),
     notasBorrar: a => o.notasBorrar(ad, { ruta: exigir(nfc(a.ruta)), base: a.base }, autor(a.claude)),
+    notasBoveda: a => llamarBoveda(bovedaPara(ad, persona, autor(a.claude)), a),
   };
 }
 
 // Las operaciones sobre notas, limitadas a lo que la persona puede ver y tocar.
-export function bovedaPara(ad, persona) {
+export function bovedaPara(ad, persona, autor = persona.correo) {
   const ve = veDe(persona);
-  const b = bovedaD1(ad, { ve, autor: persona.correo, todo: persona.general });
+  const b = bovedaD1(ad, { ve, autor, todo: persona.general });
   // La respuesta es la misma exista o no la nota, para no revelar nada de otros proyectos. Lo que está en la raíz
   // (los proyectos mismos y las notas sueltas) es solo del administrador general.
   const exigir = exigirDe(ve);

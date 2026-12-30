@@ -141,7 +141,8 @@ mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
 
 ### Usarlas con Claude
 
-Funciona desde cualquier proyecto, aunque la app esté cerrada:
+Funciona desde cualquier proyecto, aunque la app esté cerrada. Si la bitácora vive en la nube, Claude lee y escribe **directo en línea**, sin usar
+la carpeta `~/Bitacora`; si no, trabaja en la carpeta de este equipo.
 
 - *"Anota esta decisión en el proyecto Web"* · *"Agrega esto a mis pendientes"*
 - *"¿Qué dice el plan de migración?"*
@@ -154,8 +155,10 @@ Funciona desde cualquier proyecto, aunque la app esté cerrada:
 | `bitacora_nota_escribir` | Crea una nota, le agrega texto (al final o en una sección), reemplaza una parte o la reescribe |
 | `bitacora_nota_organizar` | Crea un proyecto, mueve o renombra una nota o carpeta, o borra una nota |
 | `bitacora_nota_importar` | Copia archivos `.md` o carpetas completas, tal como están y sin pisar notas existentes. No copia imágenes |
-| `bitacora_notas_abrir` | Abre o cierra la app |
+| `bitacora_notas_abrir` | Abre las notas en el navegador, en línea o en este equipo |
 | `bitacora_notas_conectar` | Conecta el equipo a unas notas en línea, con una llave personal |
+
+Al guardar algo, Claude elige el formato: un dato corto queda como memoria; algo extenso, como nota del proyecto, con una memoria corta que la nombra.
 
 Claude no puede renombrar ni borrar proyectos, ni borrar carpetas: eso se hace en la app.
 
@@ -204,7 +207,7 @@ Las mismas notas desde cualquier navegador, con login de Google, historial y per
 3. **Guarda el secreto de Google**, que se pide en la terminal: `cd nube && npx wrangler secret put GOOGLE_SECRETO --config wrangler.web.local.toml`
 4. **Ábrela**, desde la raíz del repo: `npm run configurar-web -- --google-id <id> --admin tu@correo.cl`. Ese correo queda como administrador
    general fijo.
-5. **Sincroniza tu carpeta:** agrega `"notas_nube": true` en `~/.bitacora/config.json` y abre tus notas.
+5. **Opcional, si quieres además una copia en tu carpeta:** agrega `"notas_nube": true` en `~/.bitacora/config.json` y abre tus notas.
 
 ### Personas y roles
 
@@ -228,8 +231,8 @@ Cada quien conecta su computador con una **llave personal**, que tiene sus mismo
 2. En ese computador, con Bitácora instalada, dile a Claude *"conecta mis notas de Bitácora"* (o usa `npm run notas -- --conectar`).
 
 La llave se lee del portapapeles, así que no queda en la conversación. Solo da acceso a las notas de los proyectos de esa persona: no abre
-memorias, conversaciones ni permisos. Deja de servir al anularla, al quitarle el acceso a la persona o tras 90 días sin uso. Las notas que ese
-equipo ya bajó siguen en su disco.
+memorias, conversaciones ni permisos. Deja de servir al anularla, al quitarle el acceso a la persona o tras 90 días sin uso. Si ese equipo tenía
+una copia en su carpeta, sigue en su disco.
 
 ### Historial
 
@@ -239,7 +242,10 @@ aparecen a su nombre. *Notas borradas*, abajo a la izquierda, permite recuperarl
 - Los cambios seguidos de una persona se juntan, hasta por 10 minutos. Pasados 90 días queda la última versión de cada día.
 - Si una nota pasa a otro proyecto, o se borra un proyecto completo, las versiones anteriores las ve solo el administrador general.
 
-### Sincronización
+### Copia en tu carpeta
+
+Es opcional: con `"notas_nube": true`, la carpeta `~/Bitacora` se mantiene igual a las notas en línea, para editarlas con otro programa o tener un
+respaldo. Sin conexión, Claude no puede usar las notas en línea; lo que edites en la carpeta se sube después.
 
 - **Cuándo:** mientras la app local está abierta, 3 s después de cada cambio y cada 20 s; y cada vez que Claude usa las notas.
 - **Conflictos:** si una nota cambió en dos lados, queda la de la nube y la del equipo se guarda al lado como `(conflicto …)`.
@@ -260,7 +266,7 @@ Todo es opcional. Va en `~/.bitacora/config.json`; las variables de entorno tien
 | `historial` | `BITACORA_HISTORIAL` | Con `local`, las conversaciones nunca se suben | `nube` |
 | `url`, `token` | `BITACORA_URL`, `BITACORA_TOKEN` | Acceso a tu nube. Los escribe `npm run configurar` | |
 | `notas` | `BITACORA_NOTAS` | Carpeta de las notas | `~/Bitacora` |
-| `notas_nube` | | Con `true`, sincroniza las notas | `false` |
+| `notas_nube` | | Con `true`, mantiene la carpeta igual a las notas en línea. Con `false`, Claude usa solo la carpeta | Con `modo: nube`, Claude usa las notas en línea y la carpeta no se sube |
 | `notas_filtrar_secretos` | | Con `false`, sube también las notas que parecen tener claves | `true` |
 | `url_notas`, `token_notas` | | Llave personal. Los escribe "conecta mis notas" | |
 | | `BITACORA_DB` | Ruta de la base local; la configuración queda en la misma carpeta | `~/.bitacora/bitacora.db` |
@@ -271,12 +277,13 @@ para el proyecto y, por último, `config.json`.
 
 ## Seguridad y privacidad
 
-- **Por defecto, Bitácora no sube nada:** todo queda en `~/.bitacora/` y `~/Bitacora`.
+- **Por defecto, Bitácora no sube nada:** todo queda en `~/.bitacora/` y `~/Bitacora`. Con `"modo": "nube"`, lo que Claude anota en las notas
+  queda en línea.
 - **Filtro de secretos:** al guardar memorias y conversaciones, reemplaza por `[SECRETO:tipo]` las claves privadas, los tokens de GitHub, Anthropic,
   OpenAI, AWS y Slack, los JWT, `Bearer …`, las credenciales en URLs y los pares como `password=` o `api_key=`. No toca referencias como
   `process.env.TOKEN`.
-- **El filtro tiene límites:** una contraseña suelta en una frase (*"la clave es Perro2024"*) no se detecta. En las notas solo revisa lo que sube
-  desde un equipo, no lo que se escribe en línea. Trata la base y la nube como información privada.
+- **El filtro tiene límites:** una contraseña suelta en una frase (*"la clave es Perro2024"*) no se detecta. En las notas revisa lo que
+  escribe Claude y lo que se sube desde un equipo, no lo que se escribe en la web. Trata la base y la nube como información privada.
 - **Desactivarlo:** por proyecto y solo si lo pides: *"pon este proyecto en la nube sin filtrar secretos"*.
 - **El token de `config.json` abre todo**, sin roles: memorias, conversaciones y notas. No lo compartas; para otra persona, usa una llave personal.
   Bitácora nunca se lo muestra a Claude. Para que Claude tampoco pueda leer el archivo, agrega a `~/.claude/settings.json`:
@@ -311,11 +318,12 @@ Para desinstalar: `/plugin uninstall bitacora@bitacora-context`. Tus datos no se
 | Claude no tiene las herramientas | Reinicia Claude Code y revisa que `node --version` sea 22.13 o superior |
 | Claude no encuentra algo de otro proyecto | Pídele que busque en todos los proyectos |
 | La wiki está desactualizada | Haz `git pull` en ella e inicia una sesión, o pide *"reindexa la documentación"* |
-| Las notas no se sincronizan | Revisa `"notas_nube": true` en la configuración y los avisos de la app |
+| Claude dice que hay notas que no están en línea | Son de la carpeta de ese equipo; pídele que las suba |
+| La carpeta no se sincroniza | Revisa `"notas_nube": true` en la configuración y los avisos de la app |
 | Una nota no se sube | Puede parecer que tiene una clave; el aviso indica cuál es |
 | Google no deja entrar a alguien | Agrégalo en *Personas y permisos* y, si la app de Google está en modo de prueba, también como usuario de prueba |
 | "La llave no es válida o fue anulada" | Crea otra en *perfil → Conectar Claude* |
-| "La nube respondió 400: Operación desconocida" | El Worker es de una versión anterior: vuelve a desplegarlo |
+| "La nube tiene una versión anterior" u "Operación desconocida" | Vuelve a desplegar: `npm run configurar` y `npm run configurar-web` |
 
 ## Desarrollo
 
@@ -366,7 +374,7 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 | `transcript.js`, `documentos.js`, `importar-historial.js` | Importación de conversaciones y documentación |
 | `notas.js` | Abre la app de notas |
 | `notas/boveda.js`, `notas/servidor.js`, `notas/local.js` | Carpeta de notas, servidor local y app abierta |
-| `notas/claude.js`, `notas/importar.js`, `notas/conectar.js` | Herramientas de notas para Claude |
+| `notas/claude.js`, `notas/en-linea.js`, `notas/importar.js`, `notas/conectar.js` | Herramientas de notas para Claude |
 | `notas/sincronizar.js`, `notas/notas-d1.js`, `notas/historial-d1.js` | Sincronización, notas e historial en D1 |
 | `notas/comun.js` | Funciones comunes a las notas locales y en línea |
 | `notas/web/` | Interfaz. `vendor.js` es CodeMirror y markdown-it ya empaquetados (licencias en `LICENCIAS.txt`) |
@@ -379,6 +387,8 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 
 ## Versiones
 
+- **0.7.0**: Claude lee y escribe las notas directo en línea, y la carpeta queda como copia opcional; grafo de notas; diagramas Mermaid y modelos
+  DBML. Requiere volver a desplegar los dos Workers.
 - **0.6.0**: Claude lee, escribe e importa notas, y abre la app; llaves personales; historial de las notas en línea. Requiere volver a desplegar los
   dos Workers.
 - **0.5.0**: app de notas en markdown, local y en línea, con login de Google, roles y sincronización. Requiere volver a desplegar el Worker.
@@ -390,7 +400,7 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 ### Ideas para más adelante
 
 - Ver, corregir y borrar memorias y conversaciones en la misma app de notas
-- Imágenes en las notas en línea, grafo, notas diarias y plantillas
+- Imágenes en las notas en línea, notas diarias y plantillas
 - Búsqueda por significado, con embeddings locales
 - Resumen automático de cada sesión al compactar
 - Filtrar la documentación por ámbito (por ejemplo, solo las wikis de un cliente)
