@@ -8,6 +8,7 @@ import { Indice, extraerEnlaces, extraerEtiquetas, plano } from './web/enlaces.j
 import { dibujar, dibujarDbml } from './web/diagramas.js';
 import { paso } from './web/grafo.js';
 import { comparar, resumir } from './web/diferencias.js';
+import { nombresCortos, resumen, tituloDe } from './web/memorias.js';
 import { abrirBoveda } from './boveda.js';
 import { iniciarServidor } from './servidor.js';
 
@@ -206,4 +207,11 @@ assert.deepEqual(resumir(comparar(largo.join('\n'), [...largo.slice(0, 10), 'z',
 
 s.servidor.close();
 rmSync(tmp, { recursive: true });
+// --- memorias: nombres de repositorios y títulos ---
+assert.deepEqual([...nombresCortos(['~/P/RN', 'github.com/yo/app', 'dev.azure.com/otro/app', '', '~']).values()], ['RN', 'yo/app', 'otro/app', 'Sin repositorio', '~']);
+assert.equal(resumen('# Usa la v0.7.0 en main. Lo demás no importa.', 200), 'Usa la v0.7.0 en main.');
+assert.equal(resumen('una frase larga sin punto', 12), 'una frase…');
+assert.equal(tituloDe('dbo.Tabla: ¿relaciona [A/B] #x? Sí.'), 'dbo.Tabla ¿relaciona A B x Sí');
+assert.equal(tituloDe('***'), 'Memoria');
+
 console.log('✔ notas: todas las pruebas pasaron');

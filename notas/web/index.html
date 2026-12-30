@@ -18,6 +18,7 @@
   <div id="crear">
     <button id="nueva-nota" title="Nueva nota">+ Nota</button>
     <button id="nueva-carpeta" title="Nueva carpeta">+ Carpeta</button>
+    <button id="ver-memorias" title="Lo que Claude guardó en la bitácora" aria-pressed="false" hidden>Memorias</button>
   </div>
   <input id="buscar" type="search" placeholder="Buscar en las notas o #etiqueta" aria-label="Buscar" autocomplete="off">
   <label class="alcance" id="alcance-buscar" hidden><input type="checkbox" class="en-todos"> Todos los proyectos</label>
@@ -75,6 +76,16 @@
       <div id="grafo-lienzo"><canvas id="grafo-canvas" role="img" aria-label="Grafo de notas"></canvas><p id="grafo-vacio" hidden></p></div>
       <div id="grafo-leyenda" aria-label="Proyectos"></div>
     </section>
+    <section id="memorias" aria-label="Memorias de la bitácora" hidden>
+      <div id="memorias-barra">
+        <input id="memorias-buscar" type="search" placeholder="Buscar en las memorias" aria-label="Buscar en las memorias" autocomplete="off">
+        <label>Repositorio <select id="memorias-proyecto"></select></label>
+        <label>Tipo <select id="memorias-tipo"></select></label>
+        <span id="memorias-cuenta" role="status"></span>
+        <button id="memorias-cerrar">Cerrar</button>
+      </div>
+      <div id="memorias-lista"></div>
+    </section>
     <div id="vacio"><p>Elige una nota de la lista o presiona <kbd>⌘K</kbd> para abrir o crear una.</p></div>
   </div>
 </main>
@@ -98,6 +109,15 @@
     <datalist id="carpetas"></datalist>
     <p id="pregunta-error" role="alert"></p>
     <menu><button type="button" id="pregunta-no">Cancelar</button><button id="pregunta-si" class="principal">Aceptar</button></menu>
+  </form>
+</dialog>
+<dialog id="memoria" aria-labelledby="memoria-titulo">
+  <form method="dialog">
+    <h2 id="memoria-titulo"></h2>
+    <label>Texto<textarea id="memoria-texto" rows="12" required></textarea></label>
+    <div><label>Tipo<select id="memoria-tipo"></select></label><label>Palabras clave<input id="memoria-tags" autocomplete="off"></label></div>
+    <p id="memoria-error" role="alert"></p>
+    <menu><button type="button" id="memoria-cancelar">Cancelar</button><button id="memoria-guardar" class="principal">Guardar</button></menu>
   </form>
 </dialog>
 <dialog id="ampliado" aria-label="Diagrama ampliado">

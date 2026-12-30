@@ -2,6 +2,7 @@
 import { crearEditor, MarkdownIt } from './vendor.js';
 import { comparar, resumir } from './diferencias.js';
 import { crearGrafo } from './grafo.js';
+import { crearMemorias, resumen } from './memorias.js';
 import {
   Indice, carpetaDe, esNota, extraerEnlaces, enmascararCodigo, nombreDe, plano, proyectoDe, separarFrontmatter, sinMd, unir,
 } from './enlaces.js';
@@ -133,7 +134,7 @@ function abrir(ruta, ancla) {
 }
 const irAlHash = intentar(async () => {
   const d = rutaDeHash();
-  if (d) ocultarGrafo();
+  if (d) { ocultarGrafo(); ocultarMemorias(); }
   if (!d) { if (nota) history.replaceState(null, '', hashDe(nota.ruta)); return; }
   if (nota?.ruta !== d.ruta) {
     if (!await guardarTodo()) { history.replaceState(null, '', hashDe(nota.ruta)); return; }
@@ -392,6 +393,7 @@ async function cargarArbol() {
   if (arbol.enLinea) {
     $('nuevo-proyecto').hidden = !arbol.yo.general;
     $('ver-historial').hidden = $('pie').hidden = false;
+    $('ver-memorias').hidden = !arbol.yo.memorias;
     if (!$('pie').children.length) $('pie').append(el('button', { onclick: intentar(abrirBorradas) }, 'Notas borradas'));
   }
   pintarPerfil();
@@ -432,6 +434,7 @@ $('proyecto').addEventListener('change', intentar(async () => {
   const p = $('proyecto').value;
   if (!await guardarTodo()) { $('proyecto').value = proyecto; return; }
   ponerProyecto(p);
+  ocultarMemorias();
   if (!conexiones) abrirInicio(); // con el grafo a la vista, solo cambia lo que muestra
 }));
 // Al cambiar de proyecto, abre su nota de inicio si la que estaba abierta es de otro.
@@ -508,6 +511,7 @@ function pintarGrafo() {
 }
 async function mostrarGrafo() {
   if (!await guardarTodo()) return; // para que incluya los enlaces recién escritos
+  ocultarMemorias();
   conexiones = { enlaces: [], faltan: [] };
   document.body.classList.add('con-grafo');
   $('grafo').hidden = false;
@@ -534,6 +538,35 @@ for (const id of ['grafo-sueltas', 'grafo-faltan']) {
   $(id).addEventListener('change', () => { memoria.guardar(id, $(id).checked); pintarGrafo(); });
 }
 addEventListener('keydown', e => { if (e.key === 'Escape' && conexiones && !document.querySelector('dialog[open], :popover-open')) cerrarGrafo(); });
+
+// --- memorias de la bitácora (solo en línea) ---
+const memorias = crearMemorias({
+  $, el, api, q, intentar, preguntar, resaltado: (...a) => resaltado(...a), fecha: iso => fecha(iso),
+  abrirEnlace(destino) {
+    const ruta = indice.resolverWiki(destino.split('#')[0].trim(), '');
+    if (ruta && esNota(ruta)) abrir(ruta); else avisar(`No existe la nota: ${destino}`);
+  },
+  crearDesde: ({ titulo, texto, alCrear }) => preguntar('Nota nueva: proyecto y nombre', {
+    valor: `${conBarra(proyecto)}${titulo}`, aceptar: 'Convertir en nota',
+    hacer: async v => {
+      if (!await guardarTodo()) throw new Error('Primero hay que resolver los cambios sin guardar de la nota abierta.');
+      const { ruta } = await api('POST', '/api/nota', { ruta: exigir(v), texto: texto(sinMd(nombreDe(v))) });
+      let falla;
+      try { await alCrear(ruta); } catch (e) { falla = e; }
+      await cargarArbol();
+      abrir(ruta);
+      if (falla) avisar(`La nota se creó, pero la memoria quedó como estaba: ${falla.message}`);
+    },
+  }),
+});
+function ocultarMemorias() { if (memorias.ocultar()) editor.remedir(); }
+const mostrarMemorias = intentar(async consulta => {
+  if (!await guardarTodo()) return;
+  ocultarGrafo();
+  await memorias.mostrar(consulta);
+});
+$('ver-memorias').onclick = () => (memorias.visible() ? ocultarMemorias() : mostrarMemorias());
+$('memorias-cerrar').onclick = ocultarMemorias;
 
 // El grafo pequeño del panel: la nota abierta y las que enlaza o la enlazan. `salientes`: [{ ruta, tipo, destino }]
 function pintarCercanas(salientes) {
@@ -731,12 +764,17 @@ const buscar = intentar(async () => {
   $('resultados').hidden = !consulta;
   pintarAlcance();
   if (!consulta) return;
-  const r = await api('GET', `/api/buscar?q=${q(consulta)}${proyecto && !enTodos ? `&proyecto=${q(proyecto)}` : ''}`);
+  const [r, m] = await Promise.all([
+    api('GET', `/api/buscar?q=${q(consulta)}${proyecto && !enTodos ? `&proyecto=${q(proyecto)}` : ''}`),
+    arbol.yo?.memorias && !consulta.includes('#') ? api('GET', `/api/memorias?limite=10&q=${q(consulta)}`) : { memorias: [] },
+  ]);
   if (mia !== busqueda) return;
   const terminos = plano(consulta).split(/\s+/).filter(t => t && t[0] !== '#');
   $('resultados').replaceChildren(...(r.length ? r.map(x => el('button', { className: 'fila resultado', title: x.ruta, onclick: () => abrir(x.ruta) },
     ...resaltado(sinMd(nombreDe(x.ruta)), terminos), x.carpeta ? el('small', {}, x.carpeta) : null, x.linea ? el('small', {}, ...resaltado(x.linea, terminos)) : null))
-    : [el('p', { className: 'nada' }, 'Sin resultados')]));
+    : [el('p', { className: 'nada' }, m.memorias.length ? 'Sin resultados en las notas' : 'Sin resultados')]),
+  ...(m.memorias.length ? [el('h2', {}, `Memorias${m.hayMas ? ' (10 más recientes)' : ''}`), ...m.memorias.map(x => el('button', { className: 'fila resultado', onclick: () => mostrarMemorias(consulta) },
+    ...resaltado(resumen(x.texto, 140), terminos), el('small', {}, `${x.creado.slice(0, 10)} · ${x.proyecto}`)))] : []));
 });
 let esperaBusqueda;
 $('buscar').addEventListener('input', () => { clearTimeout(esperaBusqueda); esperaBusqueda = setTimeout(buscar, 120); });
@@ -787,7 +825,7 @@ for (const [boton, clase] of [['ver-lateral', 'sin-lateral'], ['ver-panel', 'sin
   $(boton).onclick = () => { memoria.guardar(clase, document.body.classList.toggle(clase)); editor.remedir(); };
 }
 addEventListener('keydown', e => {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || ['pregunta', 'personas', 'historial', 'llaves', 'ampliado'].some(id => $(id).open)) return;
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || ['pregunta', 'personas', 'historial', 'llaves', 'ampliado', 'memoria'].some(id => $(id).open)) return;
   const k = e.key.toLowerCase();
   if (k === 'k') { e.preventDefault(); if (!$('rapido').open) { $('rapido-texto').value = ''; elegida = 0; enTodos = false; pintarAlcance(); pintarRapido(); $('rapido').showModal(); } }
   if (k === 's') { e.preventDefault(); guardar(); }
@@ -806,6 +844,7 @@ async function sincronizar() {
   sincronizando = true;
   try {
     const { rev, sincronia } = await api('GET', '/api/revision');
+    if (memorias.visible() && !$('memoria').open) await memorias.actualizar();
     if (sincronia) {
       $('pie').hidden = false;
       $('pie').replaceChildren(sincronia.texto, ...sincronia.avisos.map(a => el('p', {}, a)));
