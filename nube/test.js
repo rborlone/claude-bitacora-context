@@ -461,6 +461,15 @@ assert.deepEqual([lm.memorias.map(x => x.texto), lm.hayMas, lm.proyectos.map(x =
 assert.equal((await jefa.api('GET', '/api/arbol')).yo.memorias, true);
 const buscarM = async x => (await jefa.api('GET', `/api/memorias?${x}`)).memorias.length;
 assert.deepEqual([await buscarM('q=evaluacion'), await buscarM('q=contr%20tabl'), await buscarM('q=contr%20serilog'), await buscarM('q=%22*%20('), await buscarM('tipo=decision'), await buscarM('proyecto=~/Proyectos/RN'), await buscarM('limite=1')], [1, 1, 0, 0, 1, 1, 1]);
+// Cada repositorio pertenece a un proyecto de notas; la relación sigue al proyecto si se renombra y desaparece si se borra.
+await jefa.api('POST', '/api/proyecto', { nombre: 'RN' }); await jefa.api('POST', '/api/proyecto', { nombre: 'Ap' });
+const asignar = (proyecto, repos) => ['POST', '/api/repositorios', { proyecto, repos }], deNotas = async p => (await jefa.api('GET', `/api/memorias?notas=${p}`)).memorias.map(x => x.proyecto);
+await estados(jefa, [[200, ...asignar('RN', ['~/Proyectos/RN', 'github.com/yo/app', 'github.com/yo/app'])], [200, ...asignar('Ap', ['github.com/yo/app', 'sin/memorias'])],
+  [404, ...asignar('Nada', [])], [400, ...asignar('RN', 'x')], [400, ...asignar('RN/x', [])], [400, ...asignar('RN', [1])]]);
+assert.deepEqual([await deNotas('RN'), await deNotas('Ap'), await deNotas('Nada')], [['~/Proyectos/RN'], ['github.com/yo/app'], []], 'está en un solo proyecto');
+assert.deepEqual((await jefa.api('GET', '/api/memorias')).proyectos, [{ id: 'github.com/yo/app', n: 1, notas: 'Ap' }, { id: 'sin/memorias', n: 0, notas: 'Ap' }, { id: '~/Proyectos/RN', n: 1, notas: 'RN' }]);
+await estados(jefa, [[200, 'POST', '/api/mover', { desde: 'RN', hacia: 'RedN' }], [200, 'POST', '/api/borrar', { ruta: 'Ap' }], [200, 'POST', '/api/proyecto', { nombre: 'Ap' }]]);
+assert.deepEqual([await deNotas('RedN'), await deNotas('RN'), await deNotas('Ap')], [['~/Proyectos/RN'], [], []]);
 const mem = lm.memorias[1], cambio = { id: mem.id, texto: 'La tabla une evaluadores', tipo: 'nota', tags: 'x', previo: mem.texto };
 await jefa.api('POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'H', rol: 'editor' });
 await jefa.api('POST', '/api/general', { correo: 'ana@x.cl', general: true });
@@ -469,7 +478,7 @@ await ana.entrar('ana@x.cl'); await eva.entrar('eva@x.cl');
 globalThis.fetch = fetchReal;
 for (const n of [ana, eva]) {
   assert.equal((await n.api('GET', '/api/arbol')).yo.memorias, undefined);
-  await estados(n, [[403, 'GET', '/api/memorias'], [403, 'PUT', '/api/memoria', cambio], [403, 'POST', '/api/borrar-memoria', { id: mem.id }]]);
+  await estados(n, [[403, 'GET', '/api/memorias'], [403, ...asignar('H', [])], [403, 'PUT', '/api/memoria', cambio], [403, 'POST', '/api/borrar-memoria', { id: mem.id }]]);
 }
 await estados(new Navegador(), [[401, 'GET', '/api/memorias'], [401, 'POST', '/api/borrar-memoria', { id: mem.id }]]);
 await estados(jefa, [[400, 'PUT', '/api/memoria', { ...cambio, texto: ' ' }], [400, 'PUT', '/api/memoria', { ...cambio, tipo: 'x' }], [400, 'PUT', '/api/memoria', { ...cambio, id: 'x' }],

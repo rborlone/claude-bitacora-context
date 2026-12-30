@@ -8,7 +8,7 @@ import { Indice, extraerEnlaces, extraerEtiquetas, plano } from './web/enlaces.j
 import { dibujar, dibujarDbml } from './web/diagramas.js';
 import { paso } from './web/grafo.js';
 import { comparar, resumir } from './web/diferencias.js';
-import { nombresCortos, resumen, tituloDe } from './web/memorias.js';
+import { nombresCortos, resumen, seParece, tituloDe } from './web/memorias.js';
 import { abrirBoveda } from './boveda.js';
 import { iniciarServidor } from './servidor.js';
 
@@ -213,5 +213,7 @@ assert.equal(resumen('# Usa la v0.7.0 en main. Lo demás no importa.', 200), 'Us
 assert.equal(resumen('una frase larga sin punto', 12), 'una frase…');
 assert.equal(tituloDe('dbo.Tabla: ¿relaciona [A/B] #x? Sí.'), 'dbo.Tabla ¿relaciona A B x Sí');
 assert.equal(tituloDe('***'), 'Memoria');
+assert.equal(tituloDe('2026-12-29: en RNPROD se restauró la tabla. Más.'), 'En RNPROD se restauró la tabla');
+assert.ok(seParece('ssh.dev.azure.com/v3/x/Nuevo Red Negocios/Front', 'RedNegocios') && !seParece('github.com/yo/app', 'RedNegocios') && !seParece('github.com/yo/app', 'app'));
 
 console.log('✔ notas: todas las pruebas pasaron');

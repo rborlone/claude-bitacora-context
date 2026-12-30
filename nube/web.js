@@ -3,7 +3,7 @@
 import { adaptadorD1 } from './worker.js';
 import { configurado, irAGoogle, quienEntra, salir, volverDeGoogle } from './acceso.js';
 import { ESQUEMA_ACCESO, bovedaPara, equipoPara, personasPara } from './permisos.js';
-import { memoriasPara } from './memorias.js';
+import { ESQUEMA_REPOS, memoriasPara } from './memorias.js';
 import { ESQUEMA_TOKENS, quienConecta, tokensDe } from './tokens.js';
 import { CABECERAS, ErrorNotas, falla } from '../notas/comun.js';
 import { ESQUEMA } from '../motor.js';
@@ -49,7 +49,8 @@ const RUTAS = {
   'GET /api/llaves': (b, q, c, p, t) => t.listar(),
   'POST /api/llaves': (b, q, c, p, t) => t.crear(c),
   'POST /api/anular-llave': (b, q, c, p, t) => t.anular(c),
-  'GET /api/memorias': (b, q, c, p, t, m) => m.listar({ consulta: q.get('q'), proyecto: q.get('proyecto'), tipo: q.get('tipo'), limite: q.get('limite') }),
+  'GET /api/memorias': (b, q, c, p, t, m) => m.listar({ consulta: q.get('q'), proyecto: q.get('proyecto'), notas: q.get('notas'), tipo: q.get('tipo'), limite: q.get('limite') }),
+  'POST /api/repositorios': (b, q, c, p, t, m) => m.asignar(c),
   'PUT /api/memoria': (b, q, c, p, t, m) => m.corregir(c),
   'POST /api/borrar-memoria': (b, q, c, p, t, m) => m.borrar(c),
 };
@@ -70,7 +71,7 @@ export default {
       const url = new URL(req.url), clave = `${req.method} ${url.pathname}`;
       const ad = adaptadorD1(env.DB);
       if (!esquemaListo) {
-        await env.DB.batch([...ESQUEMA, ...ESQUEMA_NOTAS, ...ESQUEMA_ACCESO, ...ESQUEMA_TOKENS].map(sql => env.DB.prepare(sql)));
+        await env.DB.batch([...ESQUEMA, ...ESQUEMA_NOTAS, ...ESQUEMA_ACCESO, ...ESQUEMA_TOKENS, ...ESQUEMA_REPOS].map(sql => env.DB.prepare(sql)));
         esquemaListo = true;
       }
 

@@ -81,6 +81,7 @@
         <input id="memorias-buscar" type="search" placeholder="Buscar en las memorias" aria-label="Buscar en las memorias" autocomplete="off">
         <label>Repositorio <select id="memorias-proyecto"></select></label>
         <label>Tipo <select id="memorias-tipo"></select></label>
+        <button id="memorias-repos" title="Elegir los repositorios de este proyecto" hidden>Repositorios…</button>
         <span id="memorias-cuenta" role="status"></span>
         <button id="memorias-cerrar">Cerrar</button>
       </div>
@@ -118,6 +119,16 @@
     <div><label>Tipo<select id="memoria-tipo"></select></label><label>Palabras clave<input id="memoria-tags" autocomplete="off"></label></div>
     <p id="memoria-error" role="alert"></p>
     <menu><button type="button" id="memoria-cancelar">Cancelar</button><button id="memoria-guardar" class="principal">Guardar</button></menu>
+  </form>
+</dialog>
+<dialog id="repos" aria-labelledby="repos-titulo">
+  <form method="dialog">
+    <h2 id="repos-titulo"></h2>
+    <p id="repos-ayuda"></p>
+    <input id="repos-filtro" type="search" placeholder="Filtrar repositorios" aria-label="Filtrar repositorios" autocomplete="off">
+    <div id="repos-lista"></div>
+    <p id="repos-error" role="alert"></p>
+    <menu><button type="button" id="repos-cancelar">Cancelar</button><button id="repos-guardar" class="principal">Guardar</button></menu>
   </form>
 </dialog>
 <dialog id="ampliado" aria-label="Diagrama ampliado">
