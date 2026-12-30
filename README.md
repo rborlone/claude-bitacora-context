@@ -7,13 +7,13 @@ importante y lo deja a mano, para Claude y para ti:
 
 | | Qué es | Dónde se ve |
 |---|---|---|
-| **Memorias** | Decisiones, hechos, tareas y preferencias que Claude guarda | Pidiéndoselas a Claude |
+| **Memorias** | Decisiones, hechos, tareas y preferencias que Claude guarda | Con Claude y, si usas la nube, en el navegador |
 | **Conversaciones** | El historial de tus sesiones, incluso lo que ya se compactó | Buscando con Claude |
 | **Documentación** | Wikis, ADRs y otros `.md` que tú indicas | Buscando con Claude |
-| **Notas** | Tu propia wiki en markdown, por proyectos, al estilo de Obsidian | En el navegador, en tus archivos y con Claude |
+| **Notas** | Tu propia wiki en markdown, por proyectos, al estilo de Obsidian | En el navegador, con Claude y, si quieres, en tus archivos |
 
 Funciona completo en tu computador, sin cuentas ni dependencias. Si quieres, también en tu propia cuenta de Cloudflare: las mismas memorias en
-todas tus máquinas, y las notas en línea con login de Google y permisos por persona.
+todas tus máquinas, y una app en línea con tus notas y memorias, con login de Google y permisos por persona.
 
 ## Contenido
 
@@ -21,7 +21,7 @@ todas tus máquinas, y las notas en línea con login de Google y permisos por pe
 - [Memorias, conversaciones y documentación](#memorias-conversaciones-y-documentación)
 - [Notas](#notas)
 - [Nube: la misma bitácora en varias máquinas](#nube-la-misma-bitácora-en-varias-máquinas)
-- [Notas en línea para un equipo](#notas-en-línea-para-un-equipo)
+- [Notas y memorias en línea](#notas-y-memorias-en-línea)
 - [Configuración](#configuración)
 - [Seguridad y privacidad](#seguridad-y-privacidad)
 - [Actualizar y desinstalar](#actualizar-y-desinstalar)
@@ -50,7 +50,7 @@ Para probarla, dile a Claude:
 
 1. **Solo este computador:** ya está listo.
 2. **Varios computadores tuyos:** configura la [nube](#nube-la-misma-bitácora-en-varias-máquinas).
-3. **Notas desde cualquier navegador, o con más personas:** publica las [notas en línea](#notas-en-línea-para-un-equipo).
+3. **Notas y memorias desde cualquier navegador, o notas con más personas:** publica la [app en línea](#notas-y-memorias-en-línea).
 
 Los comandos `npm run …` de esta guía se ejecutan desde una copia de este repo (`git clone https://github.com/rborlone/claude-bitacora-context`).
 Solo hacen falta para configurar la nube y para tareas de mantención.
@@ -67,6 +67,9 @@ Solo hacen falta para configurar la nube y para tareas de mantención.
 
 ### Lo que puedes pedir
 
+- *"Guarda esto en la bitácora"*. Claude elige el formato: un dato corto queda como memoria; algo extenso, como nota del proyecto, con una memoria corta
+  que la nombra.
+- *"Guarda lo que tienes de este proyecto"*. Si hay documentos `.md`, te dice cuántos son y pregunta si los copia completos o guarda un resumen.
 - *"¿Qué memorias tienes de este proyecto?"* · *"Olvida la memoria #12, ya no aplica"*
 - *"Busca en todos los proyectos cómo configuramos Serilog"*
 - *"Indexa la wiki que está en ~/Proyectos/mi-wiki"* · *"¿Qué dice la wiki sobre los respaldos?"*
@@ -76,6 +79,8 @@ Solo hacen falta para configurar la nube y para tareas de mantención.
 
 Un proyecto es un repositorio git. Se identifica por su remote (`github.com/usuario/repo`), igual en todas las máquinas, subcarpetas y worktrees.
 Sin remote, se usa su carpeta relativa al home (`~/Proyectos/x`).
+
+Cuenta la carpeta donde abres Claude Code: si lo abres en `~/Proyectos`, lo que guarde queda ahí y no en el repositorio del que hablaban.
 
 Las memorias y conversaciones se buscan en el proyecto actual, salvo que pidas buscar en todos. La documentación se busca siempre completa, porque
 una wiki suele servir a varios repos; cada resultado indica de dónde viene.
@@ -105,7 +110,10 @@ Claude las elige solo; no hace falta nombrarlas.
 
 ## Notas
 
-Una app de notas que corre en tu computador y se abre en el navegador. Pídele a Claude *"abre mis notas"*, o usa:
+Una app de notas en markdown, que se usa de dos formas:
+
+- **En línea**, desde cualquier navegador: ver [Notas y memorias en línea](#notas-y-memorias-en-línea).
+- **En tu computador**, sin cuentas ni internet. Pídele a Claude *"abre mis notas"*, o usa:
 
 ```sh
 npm run notas                     # abre ~/Bitacora (la crea si no existe)
@@ -113,13 +121,13 @@ npm run notas -- ~/ruta/carpeta   # abre otra carpeta de markdown
 npm run notas -- --cerrar         # cierra la app
 ```
 
-**Las notas son archivos `.md` comunes** en `~/Bitacora`, y los puedes editar también con cualquier otro programa. Si una nota cambia en el disco
+**En tu computador, las notas son archivos `.md` comunes** en `~/Bitacora`, y los puedes editar también con cualquier otro programa. Si una nota cambia en el disco
 mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
 
 ### Organizar y escribir
 
 - **Proyectos:** cada carpeta de primer nivel es un proyecto, con sus carpetas y notas. Al elegir uno ves solo lo suyo. Para renombrarlo o borrarlo,
-  elige "Todos los proyectos". Son independientes de los proyectos git de las memorias.
+  elige "Todos los proyectos". En línea, cada uno puede mostrar también las [memorias](#memorias) de sus repositorios.
 - **Enlaces:** `[[Nota]]`, `[[Nota#Sección]]`, `[[Nota|otro texto]]`, `[[Proyecto/Nota]]`, `![[imagen.png]]` y `[texto](ruta.md)`. Se autocompletan, se
   corrigen al mover o renombrar, y cada nota muestra cuáles la enlazan. Si hay varias con el mismo nombre, se prefiere la del mismo proyecto.
 - **Grafo:** el botón *Grafo* muestra cada nota como un punto y cada enlace como una línea, en el proyecto elegido o en todos (un color por proyecto).
@@ -129,7 +137,7 @@ mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
   mismo lenguaje de [dbdiagram.io](https://dbdiagram.io). Haz clic en el diagrama para ampliarlo. También se los puedes pedir a Claude:
   *"dibuja en una nota el modelo de datos de este proyecto"*.
 - **Etiquetas:** `#tema` en el texto o `tags:` en el frontmatter. El buscador acepta `#tema`.
-- **Borrar** mueve la nota a `.papelera/`, dentro de la misma carpeta.
+- **Borrar** mueve la nota a `.papelera/`, dentro de la misma carpeta; en línea, queda en *Notas borradas*.
 - **Tema** de día o de noche.
 
 | Atajo (en Windows y Linux, Ctrl) | Qué hace |
@@ -158,8 +166,6 @@ la carpeta `~/Bitacora`; si no, trabaja en la carpeta de este equipo.
 | `bitacora_notas_abrir` | Abre las notas en el navegador, en línea o en este equipo |
 | `bitacora_notas_conectar` | Conecta el equipo a unas notas en línea, con una llave personal |
 
-Al guardar algo, Claude elige el formato: un dato corto queda como memoria; algo extenso, como nota del proyecto, con una memoria corta que la nombra.
-
 Claude no puede renombrar ni borrar proyectos, ni borrar carpetas: eso se hace en la app.
 
 ## Nube: la misma bitácora en varias máquinas
@@ -180,6 +186,8 @@ cd .. && npm run configurar                    # crea la base, despliega el Work
 `configurar` genera un token, lo guarda como secreto del Worker y en `~/.bitacora/config.json`, y nunca lo imprime. Repetirlo es seguro: reusa la
 base y el token.
 
+Desde ahí, las notas que escribe Claude quedan en línea si el `modo` del `config.json` es `nube` (ver [Configuración](#configuración)).
+
 En cada máquina adicional, instala el plugin y copia `~/.bitacora/config.json` por un medio seguro: ese archivo contiene el token.
 
 ### Elegir qué va a la nube
@@ -192,12 +200,12 @@ En cada máquina adicional, instala el plugin y copia `~/.bitacora/config.json` 
 
 La documentación indexada es siempre local. Sin conexión, las búsquedas avisan y siguen con lo local, y el historial se sube en la siguiente sesión.
 
-## Notas en línea para un equipo
+## Notas y memorias en línea
 
-Las mismas notas desde cualquier navegador, con login de Google, historial y permisos por persona. Requiere la
-[nube](#nube-la-misma-bitácora-en-varias-máquinas) configurada.
+Tus notas y memorias desde cualquier navegador, con login de Google. Las notas tienen historial y se pueden compartir por proyecto; las memorias son
+solo tuyas. Requiere la [nube](#nube-la-misma-bitácora-en-varias-máquinas) configurada.
 
-### Publicarlas
+### Publicar la app
 
 1. **Publica la app**, que queda cerrada para todos: `npm run configurar-web`. Muestra su dirección,
    `https://bitacora-notas.<tu-cuenta>.workers.dev`.
@@ -244,9 +252,15 @@ aparecen a su nombre. *Notas borradas*, abajo a la izquierda, permite recuperarl
 
 ### Memorias
 
-*Memorias*, arriba a la izquierda, muestra lo que Claude guardó en la bitácora, de todos los repositorios, y permite buscarlo, corregirlo y borrarlo. Lo
-que corriges es lo que Claude recibe después. *Convertir en nota* pasa el texto a una nota y deja en la memoria una línea que la enlaza. El buscador de
-la izquierda también las incluye.
+*Memorias*, arriba a la izquierda, muestra lo que Claude guardó en la bitácora, desde lo más reciente. Se busca y se filtra por repositorio y tipo, y en
+cada una puedes:
+
+- **Corregir:** lo que cambies es lo que Claude recibirá después.
+- **Convertir en nota:** el texto pasa a una nota y la memoria queda en una línea que la enlaza.
+- **Borrar:** es definitivo.
+
+**Por proyecto:** elige un proyecto de notas, abre *Memorias* y marca sus repositorios (después se cambian en *Repositorios…*). Desde entonces, con ese
+proyecto elegido, *Memorias* y el buscador de la izquierda muestran solo lo suyo. Cada repositorio pertenece a un solo proyecto.
 
 Solo las ve el administrador fijo: ni los demás administradores ni las llaves personales tienen acceso. Las memorias de proyectos en modo local no
 aparecen, porque no están en la nube.
@@ -292,8 +306,9 @@ para el proyecto y, por último, `config.json`.
   OpenAI, AWS y Slack, los JWT, `Bearer …`, las credenciales en URLs y los pares como `password=` o `api_key=`. No toca referencias como
   `process.env.TOKEN`.
 - **El filtro tiene límites:** una contraseña suelta en una frase (*"la clave es Perro2024"*) no se detecta. En las notas revisa lo que
-  escribe Claude y lo que se sube desde un equipo, no lo que se escribe en la web. Trata la base y la nube como información privada.
+  escribe Claude y lo que se sube desde un equipo, no lo que escribes en la web. Trata la base y la nube como información privada.
 - **Desactivarlo:** por proyecto y solo si lo pides: *"pon este proyecto en la nube sin filtrar secretos"*.
+- **Las memorias en la web** solo las ve el administrador fijo, aunque compartas todos los proyectos de notas.
 - **El token de `config.json` abre todo**, sin roles: memorias, conversaciones y notas. No lo compartas; para otra persona, usa una llave personal.
   Bitácora nunca se lo muestra a Claude. Para que Claude tampoco pueda leer el archivo, agrega a `~/.claude/settings.json`:
   `"permissions": { "deny": ["Read(~/.bitacora/config.json)"] }`.
@@ -326,6 +341,7 @@ Para desinstalar: `/plugin uninstall bitacora@bitacora-context`. Tus datos no se
 |---|---|
 | Claude no tiene las herramientas | Reinicia Claude Code y revisa que `node --version` sea 22.13 o superior |
 | Claude no encuentra algo de otro proyecto | Pídele que busque en todos los proyectos |
+| Una memoria no aparece en la web | Revisa que tengas elegido "Todos los proyectos" y que su repositorio esté en la nube: *"¿este proyecto está en la nube?"* |
 | La wiki está desactualizada | Haz `git pull` en ella e inicia una sesión, o pide *"reindexa la documentación"* |
 | Claude dice que hay notas que no están en línea | Son de la carpeta de ese equipo; pídele que las suba |
 | La carpeta no se sincroniza | Revisa `"notas_nube": true` en la configuración y los avisos de la app |
@@ -347,7 +363,7 @@ flowchart LR
   L --> M
   B -- token o llave --> W[Workers de Cloudflare]
   L -- sincronización --> W
-  G[Navegador, con Google] --> W
+  G[App en línea, con Google] --> W
   W --> D1[(Base D1)]
 ```
 
@@ -386,8 +402,8 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 | `notas/claude.js`, `notas/en-linea.js`, `notas/importar.js`, `notas/conectar.js` | Herramientas de notas para Claude |
 | `notas/sincronizar.js`, `notas/notas-d1.js`, `notas/historial-d1.js` | Sincronización, notas e historial en D1 |
 | `notas/comun.js` | Funciones comunes a las notas locales y en línea |
-| `notas/web/` | Interfaz. `vendor.js` es CodeMirror y markdown-it ya empaquetados (licencias en `LICENCIAS.txt`) |
-| `notas/editor/` | Genera `vendor.js`; solo hace falta para actualizarlo (`npm install && npm run build`) |
+| `notas/web/` | Interfaz. `vendor.js` (CodeMirror y markdown-it) y `diagramas.js` (Mermaid y DBML) vienen ya empaquetados (licencias en `LICENCIAS.txt`) |
+| `notas/editor/` | Genera esos dos archivos; solo hace falta para actualizarlos (`npm install && npm run build`) |
 | `nube.js`, `nube/worker.js`, `configurar.js` | Cliente, API en la nube y su despliegue |
 | `nube/web.js`, `nube/acceso.js`, `configurar-web.js` | Notas en línea, login con Google y su despliegue |
 | `nube/permisos.js`, `nube/tokens.js`, `nube/memorias.js` | Roles y personas, llaves personales y memorias en la app |
@@ -396,6 +412,7 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 
 ## Versiones
 
+- **0.9.0**: cada proyecto de notas muestra las memorias de sus repositorios. Requiere `npm run configurar-web`.
 - **0.8.0**: las memorias se ven, buscan, corrigen, borran y convierten en notas en la app en línea. Requiere volver a desplegar la app
   (`npm run configurar-web`).
 - **0.7.0**: Claude lee y escribe las notas directo en línea, y la carpeta queda como copia opcional; grafo de notas; diagramas Mermaid y modelos
@@ -410,7 +427,10 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 
 ### Ideas para más adelante
 
-- Fijar y archivar memorias, y ver las conversaciones en la misma app de notas
+- Que Claude sepa a qué proyecto de notas pertenece cada repositorio
+- Actualizar en las notas solo los documentos que cambiaron
+- Fijar y archivar memorias, cambiarlas de repositorio y mostrarlas en el grafo
+- Ver las conversaciones en la app
 - Imágenes en las notas en línea, notas diarias y plantillas
 - Búsqueda por significado, con embeddings locales
 - Resumen automático de cada sesión al compactar

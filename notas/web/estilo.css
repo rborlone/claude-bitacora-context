@@ -141,6 +141,12 @@ body.con-grafo { grid-template-columns: 270px minmax(0, 1fr); } body.con-grafo.s
 .con-memorias #zona > :not(#memorias), .con-memorias #panel, .con-memorias #ver-panel, .con-memorias #modos, .con-memorias #mover, .con-memorias #borrar, .con-memorias #ver-historial, .con-memorias #estado { display: none; }
 .con-memorias #cabeza { visibility: hidden; }
 body.con-memorias { grid-template-columns: 270px minmax(0, 1fr); } body.con-memorias.sin-lateral { grid-template-columns: minmax(0, 1fr); }
+#memorias-lista > .acciones { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; } #memorias-lista .acciones button { border-color: var(--linea); }
+#repos h2 { margin: 0 0 4px; font-size: 17px; overflow-wrap: anywhere; } #repos-ayuda { margin: 0 0 10px; color: var(--suave); }
+#repos-lista { max-height: 46vh; overflow: auto; margin-top: 8px; border-top: 1px solid var(--linea); }
+#repos-lista label { display: flex; gap: 10px; align-items: flex-start; padding: 7px 4px; border-bottom: 1px solid var(--linea); cursor: pointer; }
+#repos-lista input { width: auto; margin: 3px 0 0; accent-color: var(--acento); } #repos-lista span { min-width: 0; overflow-wrap: anywhere; } #repos-lista small { display: block; color: var(--suave); }
+#repos-error { color: var(--falta); margin: 8px 0 0; } #repos-error:empty { display: none; } #repos menu { display: flex; justify-content: flex-end; gap: 6px; padding: 0; margin: 12px 0 0; }
 #crear #ver-memorias { margin-left: auto; } #crear #ver-memorias[aria-pressed=true] { background: var(--tenue); color: var(--acento); }
 #resultados h2 { font-size: 12px; font-weight: 600; color: var(--suave); margin: 14px 8px 4px; }
 #memoria { width: min(720px, calc(100vw - 32px)); }

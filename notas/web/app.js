@@ -418,6 +418,7 @@ function ponerProyecto(p) {
   pintarEtiquetas();
   if ($('buscar').value.trim()) buscar();
   if (conexiones) pintarGrafo();
+  if (memorias.visible()) intentar(memorias.actualizar)();
 }
 function pintarAlcance() {
   document.querySelectorAll('.en-todos').forEach(c => { c.checked = enTodos; });
@@ -434,8 +435,7 @@ $('proyecto').addEventListener('change', intentar(async () => {
   const p = $('proyecto').value;
   if (!await guardarTodo()) { $('proyecto').value = proyecto; return; }
   ponerProyecto(p);
-  ocultarMemorias();
-  if (!conexiones) abrirInicio(); // con el grafo a la vista, solo cambia lo que muestra
+  if (!conexiones && !memorias.visible()) abrirInicio(); // con el grafo o las memorias a la vista, solo cambia lo que muestra
 }));
 // Al cambiar de proyecto, abre su nota de inicio si la que estaba abierta es de otro.
 function abrirInicio() {
@@ -546,8 +546,10 @@ const memorias = crearMemorias({
     const ruta = indice.resolverWiki(destino.split('#')[0].trim(), '');
     if (ruta && esNota(ruta)) abrir(ruta); else avisar(`No existe la nota: ${destino}`);
   },
-  crearDesde: ({ titulo, texto, alCrear }) => preguntar('Nota nueva: proyecto y nombre', {
-    valor: `${conBarra(proyecto)}${titulo}`, aceptar: 'Convertir en nota',
+  alcance: () => proyecto,
+  verTodos: () => ponerProyecto(''),
+  crearDesde: ({ titulo, texto, alCrear, proyecto: suyo }) => preguntar('Nota nueva: proyecto y nombre', {
+    valor: `${conBarra(suyo && proyectos().includes(suyo) ? suyo : proyecto)}${titulo}`, aceptar: 'Convertir en nota',
     hacer: async v => {
       if (!await guardarTodo()) throw new Error('Primero hay que resolver los cambios sin guardar de la nota abierta.');
       const { ruta } = await api('POST', '/api/nota', { ruta: exigir(v), texto: texto(sinMd(nombreDe(v))) });
@@ -565,8 +567,9 @@ const mostrarMemorias = intentar(async consulta => {
   ocultarGrafo();
   await memorias.mostrar(consulta);
 });
-$('ver-memorias').onclick = () => (memorias.visible() ? ocultarMemorias() : mostrarMemorias());
-$('memorias-cerrar').onclick = ocultarMemorias;
+const cerrarMemorias = () => { ocultarMemorias(); abrirInicio(); };
+$('ver-memorias').onclick = () => (memorias.visible() ? cerrarMemorias() : mostrarMemorias());
+$('memorias-cerrar').onclick = cerrarMemorias;
 
 // El grafo pequeño del panel: la nota abierta y las que enlaza o la enlazan. `salientes`: [{ ruta, tipo, destino }]
 function pintarCercanas(salientes) {
@@ -766,14 +769,14 @@ const buscar = intentar(async () => {
   if (!consulta) return;
   const [r, m] = await Promise.all([
     api('GET', `/api/buscar?q=${q(consulta)}${proyecto && !enTodos ? `&proyecto=${q(proyecto)}` : ''}`),
-    arbol.yo?.memorias && !consulta.includes('#') ? api('GET', `/api/memorias?limite=10&q=${q(consulta)}`) : { memorias: [] },
+    arbol.yo?.memorias && !consulta.includes('#') ? api('GET', `/api/memorias?limite=10&q=${q(consulta)}${proyecto && !enTodos ? `&notas=${q(proyecto)}` : ''}`) : { memorias: [] },
   ]);
   if (mia !== busqueda) return;
   const terminos = plano(consulta).split(/\s+/).filter(t => t && t[0] !== '#');
   $('resultados').replaceChildren(...(r.length ? r.map(x => el('button', { className: 'fila resultado', title: x.ruta, onclick: () => abrir(x.ruta) },
     ...resaltado(sinMd(nombreDe(x.ruta)), terminos), x.carpeta ? el('small', {}, x.carpeta) : null, x.linea ? el('small', {}, ...resaltado(x.linea, terminos)) : null))
     : [el('p', { className: 'nada' }, m.memorias.length ? 'Sin resultados en las notas' : 'Sin resultados')]),
-  ...(m.memorias.length ? [el('h2', {}, `Memorias${m.hayMas ? ' (10 más recientes)' : ''}`), ...m.memorias.map(x => el('button', { className: 'fila resultado', onclick: () => mostrarMemorias(consulta) },
+  ...(m.memorias.length ? [el('h2', {}, `Memorias${m.hayMas ? ' (10 más recientes)' : ''}`), ...m.memorias.map(x => el('button', { className: 'fila resultado', onclick: () => { if (enTodos) ponerProyecto(''); mostrarMemorias(consulta); } },
     ...resaltado(resumen(x.texto, 140), terminos), el('small', {}, `${x.creado.slice(0, 10)} · ${x.proyecto}`)))] : []));
 });
 let esperaBusqueda;
@@ -825,7 +828,7 @@ for (const [boton, clase] of [['ver-lateral', 'sin-lateral'], ['ver-panel', 'sin
   $(boton).onclick = () => { memoria.guardar(clase, document.body.classList.toggle(clase)); editor.remedir(); };
 }
 addEventListener('keydown', e => {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || ['pregunta', 'personas', 'historial', 'llaves', 'ampliado', 'memoria'].some(id => $(id).open)) return;
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || ['pregunta', 'personas', 'historial', 'llaves', 'ampliado', 'memoria', 'repos'].some(id => $(id).open)) return;
   const k = e.key.toLowerCase();
   if (k === 'k') { e.preventDefault(); if (!$('rapido').open) { $('rapido-texto').value = ''; elegida = 0; enTodos = false; pintarAlcance(); pintarRapido(); $('rapido').showModal(); } }
   if (k === 's') { e.preventDefault(); guardar(); }
@@ -844,7 +847,7 @@ async function sincronizar() {
   sincronizando = true;
   try {
     const { rev, sincronia } = await api('GET', '/api/revision');
-    if (memorias.visible() && !$('memoria').open) await memorias.actualizar();
+    if (memorias.visible() && !$('memoria').open && !$('repos').open) await memorias.actualizar();
     if (sincronia) {
       $('pie').hidden = false;
       $('pie').replaceChildren(sincronia.texto, ...sincronia.avisos.map(a => el('p', {}, a)));

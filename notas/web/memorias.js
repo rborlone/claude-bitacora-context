@@ -18,33 +18,85 @@ export function resumen(texto, largo) {
   const linea = texto.trim().split('\n')[0].replace(/^#+\s*/, ''), frase = /^.*?[^\s.]{2}\.(?=\s|$)/.exec(linea)?.[0] ?? linea;
   return frase.length <= largo ? frase : `${frase.slice(0, largo).replace(/\s+\S*$/, '')}…`;
 }
-export const tituloDe = texto => resumen(texto, 60).replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').replace(/[ .…]+$/, '').trim() || 'Memoria';
+// ¿El repositorio parece ser de ese proyecto de notas? Compara sin espacios, tildes ni signos.
+const pegado = t => plano(t).replace(/[^\p{L}\p{N}]/gu, '');
+export const seParece = (repo, proyecto) => pegado(proyecto).length >= 4 && pegado(repo).includes(pegado(proyecto));
+// Muchas memorias parten con su fecha, que no sirve de nombre.
+const sinFecha = t => t.trim().replace(/^\d{4}-\d{2}-\d{2}[\s:.,-]*(\p{L}?)/u, (_, l) => l.toUpperCase());
+export const tituloDe = texto => resumen(sinFecha(texto), 60).replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').replace(/[ .…]+$/, '').trim() || 'Memoria';
 
-export function crearMemorias({ $, el, api, q, intentar, preguntar, resaltado, fecha, abrirEnlace, crearDesde }) {
-  let visible = false, turno = 0, limite = PAGINA, pintado = '', nombres = new Map(), editando = null;
+export function crearMemorias({ $, el, api, q, intentar, preguntar, resaltado, fecha, abrirEnlace, crearDesde, alcance, verTodos }) {
+  let visible = false, turno = 0, limite = PAGINA, pintado = '', nombres = new Map(), editando = null, repos = [], alcanceVisto = null;
 
   async function cargar({ callado = false } = {}) {
+    const deNotas = alcance(); // el proyecto de notas elegido; '' = todos
+    if (deNotas !== alcanceVisto) { alcanceVisto = deNotas; limite = PAGINA; $('memorias-proyecto').value = '*'; }
     const mio = ++turno, consulta = $('memorias-buscar').value.trim(), tipo = $('memorias-tipo').value, proyecto = $('memorias-proyecto').value;
-    const r = await api('GET', `/api/memorias?limite=${limite}&q=${q(consulta)}&tipo=${q(tipo)}${proyecto === '*' ? '' : `&proyecto=${q(proyecto)}`}`);
+    const r = await api('GET', `/api/memorias?limite=${limite}&q=${q(consulta)}&tipo=${q(tipo)}${proyecto === '*' ? '' : `&proyecto=${q(proyecto)}`}${deNotas ? `&notas=${q(deNotas)}` : ''}`);
     if (mio !== turno || !visible) return;
-    const huella = JSON.stringify([r, consulta]);
+    const huella = JSON.stringify([r, consulta, deNotas]);
     if (callado && huella === pintado) return;
     pintado = huella;
     pintar(r, consulta);
   }
   function pintar({ memorias, hayMas, proyectos }, consulta) {
+    const deNotas = alcanceVisto;
+    $('memorias-repos').hidden = !deNotas;
     if (proyectos.length) {
+      repos = proyectos;
       nombres = nombresCortos(proyectos.map(p => p.id));
       const elegido = $('memorias-proyecto').value;
+      proyectos = proyectos.filter(p => p.n && (!deNotas || p.notas === deNotas));
       $('memorias-proyecto').replaceChildren(el('option', { value: '*' }, `Todos (${proyectos.reduce((n, p) => n + p.n, 0)})`),
         ...proyectos.sort((a, b) => nombres.get(a.id).localeCompare(nombres.get(b.id), 'es')).map(p => el('option', { value: p.id, title: p.id }, `${nombres.get(p.id)} (${p.n})`)));
       $('memorias-proyecto').value = proyectos.some(p => p.id === elegido) ? elegido : '*';
     }
     const terminos = plano(consulta).match(/[\p{L}\p{N}_]+/gu) ?? [];
     $('memorias-cuenta').textContent = `${memorias.length}${hayMas ? '+' : ''} ${memorias.length === 1 ? 'memoria' : 'memorias'}`;
-    $('memorias-lista').replaceChildren(...(memorias.length ? memorias.map(m => tarjeta(m, terminos)) : [el('p', { className: 'nada' }, consulta || $('memorias-tipo').value ? 'Ninguna memoria coincide.' : 'Todavía no hay memorias.')]),
+    $('memorias-lista').replaceChildren(...(memorias.length ? memorias.map(m => tarjeta(m, terminos)) : vacio(deNotas, consulta)),
       ...(hayMas ? [el('button', { className: 'mas-memorias', onclick: intentar(() => { limite += PAGINA; return cargar(); }) }, 'Ver más')] : []));
   }
+  const vacio = (deNotas, consulta) => {
+    const texto = t => el('p', { className: 'nada' }, t), acciones = (...b) => el('div', { className: 'acciones' }, ...b);
+    const todas = el('button', { onclick: verTodos }, 'Ver las de todos los proyectos');
+    if (deNotas && !repos.some(p => p.notas === deNotas)) {
+      return [texto(`Elige los repositorios de ${deNotas} para ver aquí lo que Claude ha guardado de ellos.`), acciones(el('button', { className: 'principal', onclick: elegirRepos }, 'Elegir repositorios'), todas)];
+    }
+    if (consulta || $('memorias-tipo').value) return [texto('Ninguna memoria coincide.'), ...(deNotas ? [acciones(todas)] : [])];
+    return [texto(deNotas ? `Todavía no hay memorias de los repositorios de ${deNotas}.` : 'Todavía no hay memorias.')];
+  };
+
+  // --- los repositorios de un proyecto de notas ---
+  let marcados = new Set();
+  function elegirRepos() {
+    const suyos = repos.filter(p => p.notas === alcanceVisto).map(p => p.id);
+    const parecidos = suyos.length ? [] : repos.filter(p => !p.notas && seParece(p.id, alcanceVisto)).map(p => p.id);
+    marcados = new Set([...suyos, ...parecidos]);
+    $('repos-titulo').textContent = `Repositorios de ${alcanceVisto}`;
+    $('repos-ayuda').textContent = parecidos.length ? 'Dejé marcados los que se parecen al nombre del proyecto. Revísalos antes de guardar.' : 'Sus memorias aparecerán al elegir este proyecto. Cada repositorio pertenece a un solo proyecto.';
+    $('repos-filtro').value = $('repos-error').textContent = '';
+    pintarRepos();
+    $('repos').showModal();
+  }
+  function pintarRepos() {
+    const filtro = plano($('repos-filtro').value.trim());
+    const lista = repos.filter(p => plano(p.id).includes(filtro)).sort((a, b) => marcados.has(b.id) - marcados.has(a.id) || nombres.get(a.id).localeCompare(nombres.get(b.id), 'es'));
+    $('repos-lista').replaceChildren(...(lista.length ? lista.map(p => el('label', {},
+      el('input', { type: 'checkbox', checked: marcados.has(p.id), onchange: e => { e.target.checked ? marcados.add(p.id) : marcados.delete(p.id); } }),
+      el('span', {}, nombres.get(p.id), el('small', {}, [p.id, `${p.n} ${p.n === 1 ? 'memoria' : 'memorias'}`, p.notas && p.notas !== alcanceVisto ? `ahora en ${p.notas}` : ''].filter(Boolean).join(' · '))))) : [el('p', { className: 'nada' }, 'Ninguno coincide')]));
+  }
+  $('repos-filtro').addEventListener('input', pintarRepos);
+  $('repos-filtro').addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+  $('memorias-repos').onclick = elegirRepos;
+  $('repos-cancelar').onclick = () => $('repos').close();
+  $('repos').querySelector('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    $('repos-guardar').disabled = true;
+    try { await api('POST', '/api/repositorios', { proyecto: alcanceVisto, repos: [...marcados] }); $('repos').close(); await intentar(cargar)(); }
+    catch (err) { $('repos-error').textContent = err.message; }
+    finally { $('repos-guardar').disabled = false; }
+  });
+
   // Los [[enlaces]] a notas se pueden seguir; el resto entra como texto.
   const conEnlaces = (texto, terminos) => texto.split(/(\[\[[^[\]\n]+\]\])/).flatMap((t, i) => {
     if (i % 2 === 0) return resaltado(t, terminos);
@@ -91,7 +143,7 @@ export function crearMemorias({ $, el, api, q, intentar, preguntar, resaltado, f
   });
   // El texto pasa a la nota, y la memoria queda en una línea que la nombra, para que haya un solo original.
   const convertir = m => crearDesde({
-    titulo: tituloDe(m.texto),
+    titulo: tituloDe(m.texto), proyecto: repos.find(p => p.id === m.proyecto)?.notas,
     texto: t => `# ${t}\n\n${m.texto}\n\n---\nViene de la memoria n${m.id} (${m.proyecto || 'sin repositorio'}, ${m.creado.slice(0, 10)}).\n`,
     alCrear: ruta => api('PUT', '/api/memoria', { id: m.id, tipo: m.tipo, tags: m.tags, previo: m.texto, texto: `${resumen(m.texto, 200)} Detalle en la nota [[${sinMd(ruta)}]].` }),
   });

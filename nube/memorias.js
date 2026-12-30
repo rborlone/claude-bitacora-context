@@ -2,6 +2,15 @@
 // el administrador fijo (ADMIN), no los demás administradores ni las llaves personales.
 import { falla } from '../notas/comun.js';
 
+// A qué proyecto de notas pertenece cada repositorio; cada uno está en un solo proyecto.
+export const ESQUEMA_REPOS = [
+  'CREATE TABLE IF NOT EXISTS proyectos_repos (repo TEXT PRIMARY KEY, proyecto TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS proyectos_repos_proyecto ON proyectos_repos (proyecto)',
+];
+// Para que la relación siga al proyecto cuando se renombra o se borra.
+export const olvidarRepos = proyecto => ({ sql: 'DELETE FROM proyectos_repos WHERE proyecto = ?', args: [proyecto] });
+export const moverRepos = (desde, hacia) => ({ sql: 'UPDATE proyectos_repos SET proyecto = ? WHERE proyecto = ?', args: [hacia, desde] });
+
 export const TIPOS = ['hecho', 'decision', 'tarea', 'nota', 'resumen', 'preferencia'];
 const MAX_TEXTO = 200_000;
 // Todas las palabras, y basta con el comienzo de cada una: se busca mientras se escribe.
@@ -11,17 +20,20 @@ export function memoriasPara(ad, persona) {
   const exigir = () => { if (!persona.fijo) falla(403, 'Las memorias solo las ve el administrador principal'); };
   const deId = id => (Number.isSafeInteger(id) && id > 0 ? id : falla(400, 'Falta la memoria'));
   return {
-    async listar({ consulta, proyecto, tipo, limite }) {
+    // `proyecto` es un repositorio; `notas`, un proyecto de notas: las memorias de todos sus repositorios.
+    async listar({ consulta, proyecto, notas, tipo, limite }) {
       exigir();
       const n = Math.min(Math.max(Number(limite) || 50, 1), 500), q = consultaDe(consulta), donde = [], args = [];
       if (q) { donde.push('id IN (SELECT rowid FROM memorias_fts WHERE memorias_fts MATCH ?)'); args.push(q); }
       else if (String(consulta ?? '').trim()) return { memorias: [], hayMas: false, proyectos: [] };
       if (proyecto != null) { donde.push('proyecto = ?'); args.push(proyecto); }
+      if (notas) { donde.push('proyecto IN (SELECT repo FROM proyectos_repos WHERE proyecto = ?)'); args.push(notas); }
       if (tipo) { donde.push('tipo = ?'); args.push(tipo); }
       const [filas, proyectos] = await Promise.all([
         ad.todos(`SELECT id, proyecto, tipo, creado, tags, texto FROM memorias_datos ${donde.length ? `WHERE ${donde.join(' AND ')}` : ''}
           ORDER BY creado DESC, id DESC LIMIT ?`, [...args, n + 1]),
-        ad.todos('SELECT proyecto AS id, COUNT(*) AS n FROM memorias_datos GROUP BY proyecto ORDER BY proyecto'),
+        ad.todos(`SELECT x.id, SUM(x.n) AS n, r.proyecto AS notas FROM (SELECT proyecto AS id, 1 AS n FROM memorias_datos UNION ALL SELECT repo, 0 FROM proyectos_repos) x
+          LEFT JOIN proyectos_repos r ON r.repo = x.id GROUP BY x.id ORDER BY x.id`),
       ]);
       return { memorias: filas.slice(0, n), hayMas: filas.length > n, proyectos };
     },
@@ -35,6 +47,19 @@ export function memoriasPara(ad, persona) {
       const [{ filas }] = await ad.lote([{ sql: 'UPDATE memorias_datos SET texto = ?, tipo = ?, tags = ? WHERE id = ? AND texto = ? RETURNING id', args: [texto.trim(), tipo, tags.trim(), id, String(previo ?? '')] }]);
       if (!filas.length) falla(409, 'La memoria cambió o se borró desde que la abriste');
       return { id };
+    },
+    // Deja en un proyecto de notas exactamente estos repositorios; los que estaban en otro proyecto se cambian a este.
+    async asignar({ proyecto, repos }) {
+      exigir();
+      if (!Array.isArray(repos) || repos.length > 1000 || repos.some(r => typeof r !== 'string' || r.length > 1000)) falla(400, 'La lista de repositorios no es válida');
+      if (typeof proyecto !== 'string' || !proyecto || proyecto.includes('/')) falla(400, 'Falta el proyecto');
+      const [hay] = await ad.todos('SELECT 1 AS si FROM notas_archivos WHERE borrada = 0 AND (ruta = ? AND tipo = ? OR substr(ruta, 1, length(?)) = ?) LIMIT 1', [proyecto, 'carpeta', `${proyecto}/`, `${proyecto}/`]);
+      if (!hay) falla(404, `No existe el proyecto: ${proyecto}`);
+      await ad.lote([olvidarRepos(proyecto), {
+        sql: 'INSERT INTO proyectos_repos (repo, proyecto) SELECT DISTINCT value, ? FROM json_each(?) WHERE true ON CONFLICT (repo) DO UPDATE SET proyecto = excluded.proyecto',
+        args: [proyecto, JSON.stringify(repos)],
+      }]);
+      return { proyecto };
     },
     async borrar({ id }) {
       exigir();

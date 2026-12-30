@@ -6,6 +6,7 @@
 import { falla, validarRuta } from '../notas/comun.js';
 import { OPERACIONES_NOTAS, bovedaD1, llamarBoveda } from '../notas/notas-d1.js';
 import { proyectoDe } from '../notas/web/enlaces.js';
+import { moverRepos, olvidarRepos } from './memorias.js';
 
 export const ESQUEMA_ACCESO = [
   `CREATE TABLE IF NOT EXISTS personas (
@@ -78,7 +79,7 @@ export function bovedaPara(ad, persona, autor = persona.correo) {
     async crearProyecto({ nombre }) {
       if (!persona.general) falla(403, 'Solo un administrador general puede crear proyectos');
       const r = await b.crearProyecto({ nombre: nfc(nombre) });
-      await ad.lote([olvidarPermisos(r.nombre)]); // por si quedaban de un proyecto anterior con el mismo nombre
+      await ad.lote([olvidarPermisos(r.nombre), olvidarRepos(r.nombre)]); // por si quedaban de un proyecto anterior con el mismo nombre
       return r;
     },
     mover(c) {
@@ -86,14 +87,14 @@ export function bovedaPara(ad, persona, autor = persona.correo) {
       if (desde.includes('/')) return b.mover({ desde, hacia });
       // Al renombrar un proyecto, sus permisos se van con él, en la misma transacción.
       return b.mover({ desde, hacia, ademas: [
-        ...(hacia.includes('/') ? [] : [olvidarPermisos(hacia), { sql: 'UPDATE permisos SET proyecto = ? WHERE proyecto = ?', args: [hacia, desde] }]),
-        olvidarPermisos(desde),
+        ...(hacia.includes('/') ? [] : [olvidarPermisos(hacia), { sql: 'UPDATE permisos SET proyecto = ? WHERE proyecto = ?', args: [hacia, desde] }, olvidarRepos(hacia), moverRepos(desde, hacia)]),
+        olvidarPermisos(desde), olvidarRepos(desde),
       ] });
     },
     async borrar(c) {
       const ruta = exigir(nfc(c.ruta));
       const r = await b.borrar({ ruta });
-      if (!ruta.includes('/')) await ad.lote([olvidarPermisos(ruta)]);
+      if (!ruta.includes('/')) await ad.lote([olvidarPermisos(ruta), olvidarRepos(ruta)]);
       return r;
     },
   };
