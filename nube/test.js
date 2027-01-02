@@ -500,6 +500,22 @@ await estados(copia, [[401, 'GET', '/api/arbol']]);
 // Lo creado en línea llega al equipo.
 await mac.sinc();
 assert.equal(mac.leer('web.md'), 'hola');
+// --- CSV: se sincronizan, pero un equipo con una versión anterior no los recibe (los borraría de la nube) ---
+const pc = equipo('pc'), otroPc = equipo('otro');
+await pc.sinc(); await otroPc.sinc();
+pc.poner('Tablas/T.csv', 'a;b\r\n1;#x\r\n'); pc.poner('Tablas/N.md', '[[T.csv]]');
+await pc.sinc(); await otroPc.sinc();
+assert.equal(otroPc.leer('Tablas/T.csv'), 'a;b\r\n1;#x\r\n');
+const enLista = async a => (await nube.notasLista(a)).map(n => n.ruta).filter(r => r.startsWith('Tablas/')).sort();
+assert.deepEqual([await enLista(), await enLista({ csv: true })], [['Tablas/N.md'], ['Tablas/N.md', 'Tablas/T.csv']]);
+const d1 = bovedaD1(adaptadorD1(DB));
+assert.deepEqual((await d1.arbol()).notas.find(n => n.ruta === 'Tablas/T.csv').etiquetas, []);
+assert.equal((await d1.mover({ desde: 'Tablas/T.csv', hacia: 'Tablas/U' })).ruta, 'Tablas/U.csv');
+assert.equal((await d1.leer('Tablas/N.md')).texto, '[[U.csv]]');
+pc.poner('Tablas/U.csv', 'x'); otroPc.poner('Tablas/U.csv', 'y');
+await pc.sinc(); await pc.sinc(); await otroPc.sinc();
+assert.ok(readdirSync(join(otroPc.dir, 'Tablas')).some(f => /^U \(conflicto otro .*\)\.csv$/.test(f)), 'la copia en conflicto sigue siendo una tabla');
+
 servidor.close();
 rmSync(tmp, { recursive: true });
 console.log('✔ notas en la nube: todas las pruebas pasaron');

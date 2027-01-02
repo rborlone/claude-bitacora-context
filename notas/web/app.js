@@ -1,10 +1,13 @@
 // Interfaz de la app de notas.
 import { crearEditor, MarkdownIt } from './vendor.js';
+import { decodificar } from './csv.js';
 import { comparar, resumir } from './diferencias.js';
+import { formatear } from './formato.js';
 import { crearGrafo } from './grafo.js';
 import { crearMemorias, resumen } from './memorias.js';
+import { crearTabla } from './tabla.js';
 import {
-  Indice, carpetaDe, esNota, extraerEnlaces, enmascararCodigo, nombreDe, plano, proyectoDe, separarFrontmatter, sinMd, unir,
+  Indice, carpetaDe, conExtension, conSufijo, enlacesDe, enmascararCodigo, esCsv, esNota, nombreArchivo, nombreDe, plano, proyectoDe, separarFrontmatter, sinMd, unir,
 } from './enlaces.js';
 
 const $ = id => document.getElementById(id);
@@ -61,19 +64,35 @@ const intentar = f => async (...a) => { try { return await f(...a); } catch (e) 
 const estado = t => { $('estado').textContent = t; };
 
 // --- guardar ---
+function marcarCambio() {
+  sucia = true;
+  estado('Sin guardar');
+  clearTimeout(temporizador);
+  temporizador = setTimeout(guardar, 800);
+}
+// Un .csv se ve y se edita como tabla; lo demás, en el editor de markdown.
+const enTabla = () => !!nota && esCsv(nota.ruta);
+const tabla = crearTabla({ $, el, alCambiar: marcarCambio, avisar: t => avisar(t) });
+const textoActual = () => (enTabla() ? tabla.texto() : editor.texto());
 const editor = crearEditor($('editor'), {
-  alCambiar() {
-    sucia = true;
-    estado('Sin guardar');
-    clearTimeout(temporizador);
-    temporizador = setTimeout(guardar, 800);
-    programarVista();
-  },
+  alCambiar() { marcarCambio(); programarVista(); },
   alSeguir: crudo => { const [d, a] = crudo.split('|')[0].replace(/\\$/, '').split('#'); seguir(d.trim(), a); },
   sugerencias: () => [...arbol.notas.map(n => n.ruta), ...arbol.adjuntos].map(r => ({
     label: esNota(r) ? sinMd(nombreDe(r)) : nombreDe(r), detail: carpetaDe(r).replaceAll('/', ' / '), apply: indice.textoWiki(r, nota?.ruta ?? ''),
   })),
 });
+
+// --- barra de formato ---
+function dar(accion) {
+  if (!nota || enTabla() || document.body.dataset.modo === 'leer') return;
+  if (accion === 'buscar') return editor.buscar();
+  const { desde, hasta } = editor.seleccion();
+  editor.cambiar(formatear(accion, editor.texto(), desde, hasta));
+  if (accion === 'nota' && desde === hasta) editor.completar(); // ofrece las notas que hay
+}
+$('formato').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); }); // no quita el foco ni la selección
+$('formato').addEventListener('click', e => { const b = e.target.closest('[data-formato]'); if (b) dar(b.dataset.formato); });
+$('formato-titulo').addEventListener('change', e => { const v = e.target.value; e.target.value = ''; if (v) dar(v); });
 
 // Los guardados van en fila. Devuelve true si no quedó nada por guardar.
 function guardar() {
@@ -85,7 +104,7 @@ function guardar() {
     sucia = false;
     estado('Guardando…');
     try {
-      actual.version = (await api('PUT', '/api/nota', { ruta: actual.ruta, texto: editor.texto(), version: actual.version })).version;
+      actual.version = (await api('PUT', '/api/nota', { ruta: actual.ruta, texto: textoActual(), version: actual.version })).version;
       if (!sucia) estado('Guardado');
       return !sucia;
     } catch (e) {
@@ -108,7 +127,7 @@ async function guardarTodo() { for (let i = 0; i < 5; i++) if (await guardar()) 
 
 async function guardarCopia() {
   const hora = new Date().toLocaleString('sv').replace(/[ :]/g, '-');
-  const r = await api('POST', '/api/nota', { ruta: `${sinMd(nota.ruta)} (copia ${hora}).md`, texto: editor.texto() });
+  const r = await api('POST', '/api/nota', { ruta: conSufijo(nota.ruta, `(copia ${hora})`), texto: textoActual() });
   await descartarYAbrir(r.ruta);
 }
 async function descartarYAbrir(ruta) {
@@ -159,7 +178,10 @@ async function mostrar(ruta, { conservarVista = false } = {}) {
   document.body.classList.remove('sin-nota');
   if (proyecto && proyectoDe(r.ruta) !== proyecto) ponerProyecto(proyectoDe(r.ruta)); // se llegó por un enlace
   const y = [editor.desplazable.scrollTop, $('vista').scrollTop];
-  editor.cargar(r.texto);
+  const csv = esCsv(r.ruta);
+  document.body.classList.toggle('es-csv', csv);
+  editor.cargar(csv ? '' : r.texto);
+  if (csv) tabla.cargar(r.texto, { archivo: nombreDe(r.ruta), conservar: conservarVista });
   estado('');
   pintarCabecera();
   pintarVista();
@@ -171,6 +193,7 @@ async function mostrar(ruta, { conservarVista = false } = {}) {
 function cerrar() {
   nota = null; sucia = conflicto = false;
   document.body.classList.add('sin-nota');
+  document.body.classList.remove('es-csv');
   history.replaceState(null, '', location.pathname);
   pintarCabecera(); pintarArbol(); pintarPanel([]);
   estado('');
@@ -197,9 +220,9 @@ async function crearNota(ruta, texto = '') {
   if (!await guardarTodo()) return;
   const r = await api('POST', '/api/nota', { ruta: ruta.replace(/^\/+/, ''), texto });
   await cargarArbol();
-  if (document.body.dataset.modo === 'leer') ponerModo('dividir');
+  if (document.body.dataset.modo === 'leer' && !esCsv(r.ruta)) ponerModo('dividir');
   location.hash = hashDe(r.ruta);
-  requestAnimationFrame(editor.enfocar);
+  requestAnimationFrame(() => (esCsv(r.ruta) ? tabla : editor).enfocar());
 }
 
 // --- vista previa ---
@@ -311,6 +334,7 @@ function programarVista() { clearTimeout(vistaPendiente); vistaPendiente = setTi
 function pintarVista() {
   clearTimeout(vistaPendiente);
   if (!nota) return;
+  if (enTabla()) return pintarPanel([]);
   const texto = editor.texto();
   if (document.body.dataset.modo !== 'editar') {
     const cuerpo = el('div');
@@ -374,7 +398,7 @@ function pintarPanel(lista) {
   llenar('entrantes', (nota?.entrantes || []).map(e => el('button', { className: 'fila', title: e.ruta, onclick: () => abrir(e.ruta) },
     sinMd(nombreDe(e.ruta)), ...e.lineas.map(l => el('small', {}, l)))), 'Ninguna nota todavía');
   const vistos = new Map();
-  if (nota) for (const e of extraerEnlaces(editor.texto())) {
+  if (nota) for (const e of enlacesDe(nota.ruta, editor.texto())) {
     const ruta = indice.resolver(e, nota.ruta);
     if (ruta !== nota.ruta) vistos.set(ruta || `?${e.destino}`, { ...e, ruta });
   }
@@ -412,7 +436,7 @@ function ponerProyecto(p) {
   memoria.guardar('proyecto', p);
   $('proyecto').replaceChildren(el('option', { value: '' }, 'Todos los proyectos'), ...proyectos().map(x => el('option', { value: x }, x)));
   $('proyecto').value = p;
-  for (const id of ['nueva-nota', 'nueva-carpeta']) $(id).disabled = !p && !enRaiz();
+  for (const id of ['nueva-nota', 'nueva-carpeta', 'subir']) $(id).disabled = !p && !enRaiz();
   pintarAlcance();
   pintarArbol();
   pintarEtiquetas();
@@ -638,20 +662,54 @@ function pintarArbol() {
 }
 function recibir(e, destino) { // destino: una carpeta o una función que la entrega
   e.addEventListener('dragover', ev => {
-    if (!ev.dataTransfer.types.includes('application/x-nota')) return;
+    if (!['application/x-nota', 'Files'].some(x => ev.dataTransfer.types.includes(x))) return;
     ev.preventDefault(); ev.stopPropagation(); e.classList.add('destino');
   });
   e.addEventListener('dragleave', () => e.classList.remove('destino'));
   e.addEventListener('drop', intentar(async ev => {
     const ruta = ev.dataTransfer.getData('application/x-nota');
     e.classList.remove('destino');
-    if (!ruta) return;
+    const archivos = [...ev.dataTransfer.files];
+    if (!ruta && !archivos.length) return;
     const carpeta = typeof destino === 'function' ? destino() : destino;
     ev.preventDefault(); ev.stopPropagation();
+    if (!ruta) return pedirSubir(archivos, carpeta);
     if (carpetaDe(ruta) !== carpeta && ruta !== carpeta) await mover(ruta, unir(carpeta, nombreDe(ruta)));
   }));
 }
 recibir($('arbol'), () => proyecto);
+// Un archivo soltado fuera de la lista haría que el navegador saliera de la app.
+for (const t of ['dragover', 'drop']) addEventListener(t, e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+
+// --- subir archivos .csv y .md ---
+function pedirSubir(archivos, carpeta) {
+  const sirven = archivos.filter(a => esNota(a.name)), otros = archivos.length - sirven.length;
+  if (!sirven.length) return avisar('Solo se pueden subir archivos .csv y .md.');
+  const que = sirven.length === 1 ? `"${sirven[0].name}"` : `${sirven.length} archivos`;
+  preguntar(`Subir ${que} a esta carpeta${otros ? ` (se ${otros === 1 ? 'omite 1 que no es' : `omiten ${otros} que no son`} .csv ni .md)` : ''}`, {
+    valor: carpeta, aceptar: 'Subir',
+    hacer: async v => {
+      const destino = v.replace(/^\/+|\/+$/g, '');
+      if (!destino && !enRaiz()) throw new Error('Escribe el proyecto donde va.');
+      if (!await guardarTodo()) throw new Error('Primero hay que resolver los cambios sin guardar de la nota abierta.');
+      const subidas = [], fallas = [];
+      for (const a of sirven) {
+        try { subidas.push((await api('POST', '/api/nota', { ruta: unir(destino, nombreArchivo(a.name)), texto: decodificar(await a.arrayBuffer()) })).ruta); }
+        catch (e) { fallas.push(`${a.name}: ${e.message}`); }
+      }
+      if (!subidas.length) throw new Error(fallas.join('. '));
+      await cargarArbol();
+      abrir(subidas[0]);
+      if (fallas.length) avisar(`Se ${subidas.length === 1 ? 'subió 1 archivo' : `subieron ${subidas.length} archivos`}. No se pudo con: ${fallas.join('. ')}`);
+    },
+  });
+}
+$('subir').onclick = () => $('subir-archivos').click();
+$('subir-archivos').addEventListener('change', e => {
+  const archivos = [...e.target.files];
+  e.target.value = ''; // para poder elegir el mismo otra vez
+  if (archivos.length) pedirSubir(archivos, nota && enProyecto(nota.ruta) ? carpetaDe(nota.ruta) : proyecto);
+});
 
 // --- mover, crear y borrar ---
 async function mover(desde, hacia) {
@@ -698,7 +756,7 @@ const conBarra = c => (c ? `${c}/` : '');
 const sinProyecto = r => (proyecto ? r.slice(proyecto.length + 1) : r);
 const carpetasPropias = () => arbol.carpetas.filter(c => !proyecto || c.startsWith(`${proyecto}/`)).map(sinProyecto);
 const donde = () => (proyecto ? ` en ${proyecto}` : '');
-const pedirNota = carpeta => preguntar(`Nombre de la nota${donde()} (puedes incluir la carpeta)`, {
+const pedirNota = carpeta => preguntar(`Nombre de la nota${donde()} (puedes incluir la carpeta; con .csv al final, una tabla)`, {
   valor: conBarra(sinProyecto(carpeta)), carpetas: carpetasPropias(), aceptar: 'Crear', hacer: v => crearNota(unir(proyecto, exigir(v))),
 });
 const pedirMover = ruta => preguntar('Nueva ubicación y nombre, partiendo por el proyecto', {
@@ -738,12 +796,12 @@ const renombrar = intentar(async () => {
   if (!t || t === sinMd(nombreDe(actual))) return pintarCabecera();
   try {
     if (t.includes('/')) throw new Error('El título no puede llevar "/". Para cambiar de carpeta usa Mover.');
-    await mover(actual, unir(carpetaDe(actual), `${t}.md`));
+    await mover(actual, unir(carpetaDe(actual), conExtension(actual, t)));
   } catch (e) { pintarCabecera(); throw e; }
 });
 $('titulo').addEventListener('blur', renombrar);
 $('titulo').addEventListener('keydown', e => {
-  if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); editor.enfocar(); }
+  if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); (enTabla() ? tabla : editor).enfocar(); }
   if (e.key === 'Escape') { pintarCabecera(); e.target.blur(); }
 });
 
@@ -831,8 +889,9 @@ addEventListener('keydown', e => {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || ['pregunta', 'personas', 'historial', 'llaves', 'ampliado', 'memoria', 'repos'].some(id => $(id).open)) return;
   const k = e.key.toLowerCase();
   if (k === 'k') { e.preventDefault(); if (!$('rapido').open) { $('rapido-texto').value = ''; elegida = 0; enTodos = false; pintarAlcance(); pintarRapido(); $('rapido').showModal(); } }
+  if ((k === 'b' || k === 'i') && $('editor').contains(document.activeElement)) { e.preventDefault(); e.stopPropagation(); dar(k === 'b' ? 'negrita' : 'cursiva'); }
   if (k === 's') { e.preventDefault(); guardar(); }
-  if (k === 'e') { e.preventDefault(); const m = ['editar', 'dividir', 'leer']; ponerModo(m[(m.indexOf(document.body.dataset.modo) + 1) % 3]); }
+  if (k === 'e' && !enTabla()) { e.preventDefault(); const m = ['editar', 'dividir', 'leer']; ponerModo(m[(m.indexOf(document.body.dataset.modo) + 1) % 3]); }
 }, true);
 editor.desplazable.addEventListener('scroll', () => {
   if (document.body.dataset.modo !== 'dividir' || !$('editor').matches(':hover, :focus-within')) return;
@@ -843,7 +902,7 @@ editor.desplazable.addEventListener('scroll', () => {
 // --- cambios hechos por otros programas ---
 let sincronizando = false;
 async function sincronizar() {
-  if (document.hidden || sincronizando) return;
+  if (document.hidden || sincronizando || (enTabla() && tabla.editando())) return; // no cambiar la tabla bajo los dedos
   sincronizando = true;
   try {
     const { rev, sincronia } = await api('GET', '/api/revision');

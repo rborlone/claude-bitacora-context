@@ -198,7 +198,7 @@ async function atender(msg) {
           'hechos y preferencias que valga la pena recordar; indexa con bitacora_indexar la documentación en markdown que se consulte seguido. ' +
           'Con bitacora_modo el usuario elige si un proyecto vive en local o en la nube. ' +
           'Las notas del usuario (markdown, por proyectos) se listan y buscan con bitacora_notas, se leen con bitacora_nota_leer y se cambian con ' +
-          'bitacora_nota_escribir, y los archivos .md se copian con bitacora_nota_importar. ' +
+          'bitacora_nota_escribir, y los archivos .md y .csv se copian con bitacora_nota_importar. Un .csv queda como una tabla que el usuario ve y edita en la app. ' +
           'Cuando el usuario pida guardar algo en la bitácora, elige tú el formato: un dato corto va en bitacora_guardar; algo extenso (una tabla, un flujo, ' +
           'un análisis) va en una nota del proyecto, que él puede ver y editar, y además en una memoria de una línea que diga qué nota es ("Detalle en la nota [[Proyecto/Nota]]"). ' +
           'No copies el mismo contenido en los dos lados. Si falta el proyecto de notas, créalo con el nombre del repositorio, asócialo a él (bitacora_nota_organizar, "asociar"), y dile siempre dónde quedó. ' +

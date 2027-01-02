@@ -4,7 +4,9 @@ import { request } from 'node:http';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Indice, extraerEnlaces, extraerEtiquetas, plano } from './web/enlaces.js';
+import { Indice, conExtension, conSufijo, extraerEnlaces, extraerEtiquetas, nombreArchivo, plano } from './web/enlaces.js';
+import { analizar, decodificar, escribirCsv } from './web/csv.js';
+import { formatear } from './web/formato.js';
 import { dibujar, dibujarDbml } from './web/diagramas.js';
 import { paso } from './web/grafo.js';
 import { comparar, resumir } from './web/diferencias.js';
@@ -27,6 +29,43 @@ assert.deepEqual(destinos('`[[no]]` ``a ` [[no]]``\n```js\n[[no]]\n```\n~~~\n[[n
 assert.deepEqual(extraerEtiquetas('---\ntags: [uno, "dos"]\n---\n# Título\n#tres/sub y #123 a#no `#no` #Año #tres/sub'), ['uno', 'dos', 'tres/sub', 'Año']);
 assert.deepEqual(extraerEtiquetas('---\ntitulo: x\ntags:\n  - uno\n  - dos\notro: y\n---\n'), ['uno', 'dos']);
 assert.equal(plano('Recuperación ÑANDÚ'), 'recuperacion nandu');
+
+// --- CSV ---
+const celdas = (t, s) => analizar(t, s).filas.map(f => f.celdas);
+assert.deepEqual(celdas('a,b\n"x, ""y""\nz",\n\n1,2'), [['a', 'b'], ['x, "y"\nz', ''], [''], ['1', '2']]);
+assert.deepEqual(celdas('a;b\r\n1,5;2\r\n'), [['a', 'b'], ['1,5', '2']], 'reconoce el punto y coma aunque haya comas');
+assert.deepEqual([celdas('a\tb\n1\t2'), celdas('sep=|\na|b'), celdas('solo'), celdas('')], [[['a', 'b'], ['1', '2']], [['a', 'b']], [['solo']], []]);
+assert.deepEqual([analizar('a,"b').roto, analizar('a,b"c"').roto, celdas('a,b"c"')], [true, false, [['a', 'b"c"']]]);
+for (const t of ['', 'a', 'a,b\n', 'a,b\r\n"1",2\r\n', '\uFEFFsep=;\r\na;b\r\n"x";  y ', 'a,b\n\n\n', '"a,\n"', 'a,"b', ',\n,']) assert.equal(escribirCsv(analizar(t)), t, `sin editar queda idéntico: ${JSON.stringify(t)}`);
+const editada = analizar('a;b\r\n"1";2\r\n"3";4\r\n');
+editada.filas[1] = { celdas: ['x;y', 'dice "no" x'] };
+assert.equal(escribirCsv(editada), 'a;b\r\n"x;y";"dice ""no"" x"\r\n"3";4\r\n', 'las demás filas no cambian');
+assert.equal(decodificar(Buffer.from('Año;Ñuñoa', 'latin1')), 'Año;Ñuñoa');
+assert.equal(decodificar(Buffer.from('\uFEFFAño\rx')), 'Año\nx');
+assert.equal(decodificar(Buffer.from('\uFEFFAño\tx', 'utf16le')), 'Año\tx');
+assert.deepEqual([conExtension('a.csv', 'b'), conExtension('a.csv', 'b.CSV'), conExtension('a.md', 'b.csv'), conSufijo('P/a.csv', '(copia)'), nombreArchivo('Ventas: 2026.CSV'), nombreArchivo('?.md')],
+  ['b.csv', 'b.CSV', 'b.csv.md', 'P/a (copia).csv', 'Ventas- 2026.csv', '-.md']);
+
+// --- barra de formato: «…» marca la selección ---
+const dar = (accion, t) => {
+  const a = t.indexOf('«'), b = t.indexOf('»') < 0 ? a : t.indexOf('»') - 1, limpio = t.replace(/[«»]/g, '');
+  const r = formatear(accion, limpio, a, b), s = limpio.slice(0, r.desde) + r.texto + limpio.slice(r.hasta);
+  return `${s.slice(0, r.sel[0])}«${s.slice(...r.sel)}»${s.slice(r.sel[1])}`;
+};
+for (const [accion, antes, despues] of [
+  ['negrita', 'a «hola »b', 'a **«hola»** b'], ['negrita', 'a **«hola»** b', 'a «hola» b'], ['negrita', '«**hola**»', '«hola»'], ['negrita', 'ho«»la', '**«hola»**'], ['negrita', '«»', '**«»**'],
+  ['cursiva', '**«x»**', '***«x»***'], ['cursiva', '***«x»***', '**«x»**'], ['negrita', '***«x»***', '*«x»*'], ['cursiva', '*«x»*', '«x»'], ['tachado', '«x»', '~~«x»~~'],
+  ['codigo', '«x»', '`«x»`'], ['codigo', '«a\nb»', '«```\na\nb\n```»'], ['codigo', '«```\na\n```»', '«a»'],
+  ['lista', 'a«»\nb', '- a«»\nb'], ['lista', '«a\n\n  b\n»c', '«- a\n\n  - b»\nc'], ['lista', '«- a\n- b»', '«a\nb»'], ['numerada', '«- a\n- b»', '«1. a\n2. b»'],
+  ['tareas', '«1. a»', '«- [ ] a»'], ['lista', '«- [x] a»', '«- a»'], ['cita', '«a\n\nb»', '«> a\n> \n> b»'], ['lista', '«»', '- «»'],
+  ['titulo2', '# a«»', '## a«»'], ['titulo0', '### a«»', 'a«»'],
+  ['nota', '«Plan»', '[[«Plan»]]'], ['enlace', '«Sitio»', '[Sitio](«https://»)'], ['enlace', '«https://x.cl»', '[«texto»](https://x.cl)'], ['enlace', '«»', '[«texto»](https://)'],
+  ['separador', 'a«»\nb', 'a\nb\n\n---\n«»\n'], ['separador', 'a\n\n«»\n\nb', 'a\n\n---\n«»\n\nb'],
+]) assert.equal(dar(accion, antes), despues, `${accion}: ${antes}`);
+const enBloque = dar('tabla', '| a |\n|---|\n| «»1 |\n| 2 |\n\nfin');
+assert.ok(enBloque.startsWith('| a |\n|---|\n| 1 |\n| 2 |\n\n| «Columna 1» |') && enBloque.endsWith('|\n\nfin'), 'no parte una tabla');
+assert.ok(dar('diagrama', '```js\n«»\n\nx\n```\nfin').startsWith('```js\n\n\nx\n```\n\n```mermaid\n'), 'ni un bloque de código');
+assert.throws(() => formatear('otro', '', 0), /desconocido/);
 
 const ind = new Indice(['Nota.md', 'a/Nota.md', 'a/b/Otra.md', 'a/img.png', 'v1.2.md']);
 assert.equal(ind.resolverWiki('nota', 'a/x.md'), 'a/Nota.md', 'prefiere la misma carpeta');
@@ -206,6 +245,16 @@ const largo = Array.from({ length: 20 }, (_, i) => `l${i}`);
 assert.deepEqual(resumir(comparar(largo.join('\n'), [...largo.slice(0, 10), 'z', ...largo.slice(10)].join('\n'))).map(d => d.lineas ?? d.texto), [7, 'l7', 'l8', 'l9', 'z', 'l10', 'l11', 'l12', 7]);
 
 s.servidor.close();
+// --- CSV en la carpeta: un archivo más, sin enlaces ni etiquetas propias ---
+const conCsv = abrirBoveda(join(tmp, 'csv'));
+conCsv.crear({ ruta: 'P/T.csv', texto: 'a,b\n#uno,[[Nota]]\n' });
+conCsv.crear({ ruta: 'P/Nota', texto: 'Ver [[T.csv]]' });
+assert.deepEqual(conCsv.arbol().notas.map(n => [n.ruta, n.etiquetas.length]).sort(), [['P/Nota.md', 0], ['P/T.csv', 0]]);
+assert.deepEqual([conCsv.leer('P/Nota.md').entrantes, conCsv.leer('P/T.csv').entrantes.map(e => e.ruta)], [[], ['P/Nota.md']]);
+assert.deepEqual(conCsv.buscar({ consulta: 'uno' }).map(x => x.ruta), ['P/T.csv']);
+assert.equal(conCsv.mover({ desde: 'P/T.csv', hacia: 'P/Datos' }).ruta, 'P/Datos.csv');
+assert.equal(conCsv.leer('P/Nota.md').texto, 'Ver [[Datos.csv]]');
+
 rmSync(tmp, { recursive: true });
 // --- memorias: nombres de repositorios y títulos ---
 assert.deepEqual([...nombresCortos(['~/P/RN', 'github.com/yo/app', 'dev.azure.com/otro/app', '', '~']).values()], ['RN', 'yo/app', 'otro/app', 'Sin repositorio', '~']);

@@ -6,7 +6,16 @@ export const carpetaDe = r => (r.includes('/') ? r.slice(0, r.lastIndexOf('/')) 
 // Un proyecto es una carpeta de primer nivel; '' son las notas sueltas en la raíz.
 export const proyectoDe = r => (r.includes('/') ? r.slice(0, r.indexOf('/')) : '');
 export const sinMd = r => r.replace(/\.md$/i, '');
-export const esNota = r => /\.md$/i.test(r);
+// Los archivos que maneja la app: notas en markdown y tablas CSV. Las dos tienen historial, permisos y buscador.
+export const esNota = r => /\.(md|csv)$/i.test(r);
+export const esCsv = r => /\.csv$/i.test(r);
+const extensionDe = r => (esCsv(r) ? '.csv' : '.md');
+export const sinExtension = r => r.replace(/\.(md|csv)$/i, '');
+// Al renombrar, el archivo sigue siendo del mismo tipo aunque se escriba el nombre sin extensión.
+export const conExtension = (desde, hacia) => ((hacia ?? '').toLowerCase().endsWith(extensionDe(desde)) ? hacia : `${hacia ?? ''}${extensionDe(desde)}`);
+export const conSufijo = (r, sufijo) => `${sinExtension(r)} ${sufijo}${extensionDe(r)}`;
+// Un nombre que sirve en todos los sistemas y dentro de [[ ]], para los archivos que llegan de afuera.
+export const nombreArchivo = n => `${sinExtension(n.normalize('NFC')).replace(/[:*?"<>|#^[\]\\/\x00-\x1f]/g, '-').replace(/^[ .]+|[ .]+$/g, '').slice(0, 190) || 'Sin nombre'}${extensionDe(n)}`;
 export const unir = (carpeta, nombre) => (carpeta ? `${carpeta}/${nombre}` : nombre);
 
 // Para comparar rutas: macOS puede entregar los nombres con tildes descompuestas.
@@ -79,6 +88,10 @@ export function extraerEtiquetas(md) {
   for (const x of enmascararCodigo(md.slice(largo)).matchAll(/(?<=^|\s)#([\p{L}\p{N}_/-]+)/gmu)) agregar(x[1]);
   return [...vistas.values()];
 }
+
+// En una tabla, "#1" o "[[" son datos.
+export const enlacesDe = (ruta, texto) => (esCsv(ruta) ? [] : extraerEnlaces(texto));
+export const etiquetasDe = (ruta, texto) => (esCsv(ruta) ? [] : extraerEtiquetas(texto));
 
 // Une una carpeta con una ruta relativa ("../x"). Devuelve null si se sale de la carpeta de notas.
 function relativaA(carpeta, ruta) {
@@ -172,7 +185,7 @@ function textoMd(ruta, desde, conExtension) {
 // `nueva(ruta)` traduce una ruta antigua a la actual. Los que ya funcionan quedan como estaban.
 export function reescribirEnlaces(md, desde, antes, despues, nueva) {
   let salida = '', pos = 0;
-  for (const e of extraerEnlaces(md)) {
+  for (const e of enlacesDe(desde, md)) {
     const destino = antes.resolver(e, desde), origen = nueva(desde);
     if (!destino) {
       const fijo = e.tipo === 'md' && !e.destino.startsWith('/') && carpetaDe(origen) !== carpetaDe(desde) && relativaA(carpetaDe(desde), e.destino);

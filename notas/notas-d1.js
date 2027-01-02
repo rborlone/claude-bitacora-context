@@ -7,7 +7,7 @@ import {
 import {
   ESQUEMA_HISTORIAL, anotar, anotarBorrado, anotarEdicion, apartar, asegurar, dentroDe, estas, leerVersion, listarBorradas, listarVersiones, moverHistorial,
 } from './historial-d1.js';
-import { Indice, carpetaDe, esNota, extraerEnlaces, extraerEtiquetas, grafoDe, plano, proyectoDe, reescribirEnlaces } from './web/enlaces.js';
+import { Indice, carpetaDe, conExtension, enlacesDe, esCsv, esNota, etiquetasDe, grafoDe, plano, proyectoDe, reescribirEnlaces } from './web/enlaces.js';
 
 export const ESQUEMA_NOTAS = [
   `CREATE TABLE IF NOT EXISTS notas_archivos (
@@ -32,8 +32,8 @@ async function filaDe(ruta, texto) {
   return {
     ruta, clave: claveDe(ruta), ruta_plana: plano(ruta), tipo: 'nota', texto, plano: plano(texto),
     version: Array.from(sha, b => b.toString(16).padStart(2, '0')).join(''), // la misma que calcula boveda.js
-    enlaces: JSON.stringify(extraerEnlaces(texto).map(e => ({ tipo: e.tipo, destino: e.destino, linea: lineaDe(texto, e.inicio) }))),
-    etiquetas: JSON.stringify(extraerEtiquetas(texto)), modificado: new Date().toISOString(),
+    enlaces: JSON.stringify(enlacesDe(ruta, texto).map(e => ({ tipo: e.tipo, destino: e.destino, linea: lineaDe(texto, e.inicio) }))),
+    etiquetas: JSON.stringify(etiquetasDe(ruta, texto)), modificado: new Date().toISOString(),
   };
 }
 const viva = async (ad, ruta) => (await ad.todos('SELECT texto, version FROM notas_archivos WHERE ruta = ? AND borrada = 0 AND tipo = ?', [ruta, 'nota']))[0];
@@ -55,8 +55,10 @@ async function insertar(ad, f, { autor, accion = 'crear' }) {
 // --- sincronización ---
 async function notasRevision(ad) { return (await ad.todos('SELECT COALESCE(MAX(rev), 0) AS rev FROM notas_archivos'))[0].rev; }
 
-async function notasLista(ad) {
-  return (await ad.todos("SELECT ruta, version, borrada FROM notas_archivos WHERE tipo = 'nota'")).map(f => ({ ...f, borrada: !!f.borrada }));
+// Solo quien avisa que entiende los CSV los recibe: un equipo con una versión anterior los bajaría, no los vería en su carpeta y los
+// borraría de la nube.
+async function notasLista(ad, { csv } = {}) {
+  return (await ad.todos("SELECT ruta, version, borrada FROM notas_archivos WHERE tipo = 'nota'")).filter(f => csv === true || !esCsv(f.ruta)).map(f => ({ ...f, borrada: !!f.borrada }));
 }
 
 async function notasLeer(ad, { ruta }) { return (await viva(ad, ruta)) ?? null; }
@@ -189,7 +191,7 @@ export function bovedaD1(ad, { ve = () => true, autor = '', todo = true } = {}) 
       const suyas = filas.filter(f => f.ruta === desde || f.ruta.startsWith(`${desde}/`));
       if (!suyas.length) falla(404, `No existe: ${desde}`);
       const nota = suyas.some(f => f.ruta === desde && f.tipo === 'nota');
-      if (nota && !esNota(hacia ?? '')) hacia = `${hacia ?? ''}.md`;
+      if (nota) hacia = conExtension(desde, hacia);
       validarNombre(hacia);
       if (hacia === desde) return { ruta: desde, corregidas: 0 };
       if (!nota && `${hacia}/`.startsWith(`${desde}/`)) falla(400, 'No se puede mover una carpeta dentro de sí misma');
