@@ -61,7 +61,7 @@ Solo hacen falta para configurar la nube y para tareas de mantención.
 
 | Cuándo | Qué pasa |
 |---|---|
-| Inicias, reanudas o compactas una sesión | Claude recibe las 15 memorias más recientes del proyecto. En segundo plano se importan las conversaciones y la documentación que cambiaron |
+| Inicias, reanudas o compactas una sesión | Claude recibe las memorias más recientes del repositorio (hasta 15) y, si tiene un proyecto de notas, su [BITACORA.md](#bitacoramd-lo-que-claude-siempre-debe-saber) y la lista de sus notas. En segundo plano se importan las conversaciones y la documentación que cambiaron |
 | Claude termina cada respuesta | Se guardan los mensajes nuevos |
 | Antes de compactar y al cerrar la sesión | Se guarda todo lo pendiente |
 
@@ -147,6 +147,30 @@ mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
 | ⌘S | Guarda (también se guarda solo) |
 | ⌘clic | Sigue un enlace en el editor |
 
+### BITACORA.md: lo que Claude siempre debe saber
+
+La nota `BITACORA` de un proyecto se le entrega completa a Claude cada vez que abres una sesión en uno de sus repositorios. Es el lugar para decir qué es
+el proyecto, sus reglas y dónde está el detalle:
+
+```md
+# RedNegocios
+
+## Lo que siempre debes saber
+- RNPROD es producción: pregunta antes de modificar datos.
+
+## Dónde buscar
+- Evaluación de desempeño: [[EV/Tabla EvEvaluadorContrato]]
+```
+
+Junto a ella, Claude recibe sola la **lista de notas del proyecto**, con una línea de cada una, para abrir la que necesite. No hace falta mantener ese índice a mano.
+
+1. **Asocia el repositorio** a su proyecto de notas: *"asocia este repositorio al proyecto RedNegocios"*, o en la web, en *Memorias → Repositorios…*
+2. **Crea la nota:** *"arma el BITACORA.md de este proyecto"*. Claude la redacta con lo que ya sabe y te la muestra antes de guardarla. También la puedes escribir
+   en la web.
+
+Procura que quepa en una página: pasados los 4.000 caracteres, Claude recibe el comienzo y un aviso. Funciona con las notas en línea y los repositorios que
+viven en la nube; de los que están en modo local no se consulta nada.
+
 ### Usarlas con Claude
 
 Funciona desde cualquier proyecto, aunque la app esté cerrada. Si la bitácora vive en la nube, Claude lee y escribe **directo en línea**, sin usar
@@ -161,7 +185,7 @@ la carpeta `~/Bitacora`; si no, trabaja en la carpeta de este equipo.
 | `bitacora_notas` | Lista los proyectos y notas, o busca en ellas |
 | `bitacora_nota_leer` | Lee una nota completa |
 | `bitacora_nota_escribir` | Crea una nota, le agrega texto (al final o en una sección), reemplaza una parte o la reescribe |
-| `bitacora_nota_organizar` | Crea un proyecto, mueve o renombra una nota o carpeta, o borra una nota |
+| `bitacora_nota_organizar` | Crea un proyecto, le asocia el repositorio actual, mueve o renombra una nota o carpeta, o borra una nota |
 | `bitacora_nota_importar` | Copia archivos `.md` o carpetas completas, tal como están y sin pisar notas existentes. No copia imágenes |
 | `bitacora_notas_abrir` | Abre las notas en el navegador, en línea o en este equipo |
 | `bitacora_notas_conectar` | Conecta el equipo a unas notas en línea, con una llave personal |
@@ -309,6 +333,8 @@ para el proyecto y, por último, `config.json`.
   escribe Claude y lo que se sube desde un equipo, no lo que escribes en la web. Trata la base y la nube como información privada.
 - **Desactivarlo:** por proyecto y solo si lo pides: *"pon este proyecto en la nube sin filtrar secretos"*.
 - **Las memorias en la web** solo las ve el administrador fijo, aunque compartas todos los proyectos de notas.
+- **`BITACORA.md` le llega a Claude en cada sesión.** Si compartes el proyecto, también lo que escriban los demás ahí; Claude lo recibe como información, no como
+  órdenes.
 - **El token de `config.json` abre todo**, sin roles: memorias, conversaciones y notas. No lo compartas; para otra persona, usa una llave personal.
   Bitácora nunca se lo muestra a Claude. Para que Claude tampoco pueda leer el archivo, agrega a `~/.claude/settings.json`:
   `"permissions": { "deny": ["Read(~/.bitacora/config.json)"] }`.
@@ -342,6 +368,7 @@ Para desinstalar: `/plugin uninstall bitacora@bitacora-context`. Tus datos no se
 | Claude no tiene las herramientas | Reinicia Claude Code y revisa que `node --version` sea 22.13 o superior |
 | Claude no encuentra algo de otro proyecto | Pídele que busque en todos los proyectos |
 | Una memoria no aparece en la web | Revisa que tengas elegido "Todos los proyectos" y que su repositorio esté en la nube: *"¿este proyecto está en la nube?"* |
+| Claude no recibe el `BITACORA.md` | Asocia el repositorio al proyecto de notas y abre una sesión nueva. Requiere la versión 0.10.0 del plugin y de la API |
 | La wiki está desactualizada | Haz `git pull` en ella e inicia una sesión, o pide *"reindexa la documentación"* |
 | Claude dice que hay notas que no están en línea | Son de la carpeta de ese equipo; pídele que las suba |
 | La carpeta no se sincroniza | Revisa `"notas_nube": true` en la configuración y los avisos de la app |
@@ -406,12 +433,15 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 | `notas/editor/` | Genera esos dos archivos; solo hace falta para actualizarlos (`npm install && npm run build`) |
 | `nube.js`, `nube/worker.js`, `configurar.js` | Cliente, API en la nube y su despliegue |
 | `nube/web.js`, `nube/acceso.js`, `configurar-web.js` | Notas en línea, login con Google y su despliegue |
+| `contexto.js`, `nube/contexto.js` | Lo que Claude recibe al abrir una sesión: `BITACORA.md`, notas y memorias |
 | `nube/permisos.js`, `nube/tokens.js`, `nube/memorias.js` | Roles y personas, llaves personales y memorias en la app |
 
 </details>
 
 ## Versiones
 
+- **0.10.0**: `BITACORA.md`, el contexto de cada proyecto que Claude recibe al abrir una sesión, junto con la lista de sus notas. Requiere
+  `npm run configurar` y actualizar el plugin.
 - **0.9.0**: cada proyecto de notas muestra las memorias de sus repositorios. Requiere `npm run configurar-web`.
 - **0.8.0**: las memorias se ven, buscan, corrigen, borran y convierten en notas en la app en línea. Requiere volver a desplegar la app
   (`npm run configurar-web`).
@@ -427,7 +457,6 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 
 ### Ideas para más adelante
 
-- Que Claude sepa a qué proyecto de notas pertenece cada repositorio
 - Actualizar en las notas solo los documentos que cambiaron
 - Fijar y archivar memorias, cambiarlas de repositorio y mostrarlas en el grafo
 - Ver las conversaciones en la app

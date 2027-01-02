@@ -11,6 +11,12 @@ export const ESQUEMA_REPOS = [
 export const olvidarRepos = proyecto => ({ sql: 'DELETE FROM proyectos_repos WHERE proyecto = ?', args: [proyecto] });
 export const moverRepos = (desde, hacia) => ({ sql: 'UPDATE proyectos_repos SET proyecto = ? WHERE proyecto = ?', args: [hacia, desde] });
 
+export async function exigirProyecto(ad, proyecto) {
+  if (typeof proyecto !== 'string' || !proyecto || proyecto.includes('/')) falla(400, 'Falta el proyecto');
+  const [hay] = await ad.todos('SELECT 1 AS si FROM notas_archivos WHERE borrada = 0 AND (ruta = ? AND tipo = ? OR substr(ruta, 1, length(?)) = ?) LIMIT 1', [proyecto, 'carpeta', `${proyecto}/`, `${proyecto}/`]);
+  if (!hay) falla(404, `No existe el proyecto: ${proyecto}`);
+}
+
 export const TIPOS = ['hecho', 'decision', 'tarea', 'nota', 'resumen', 'preferencia'];
 const MAX_TEXTO = 200_000;
 // Todas las palabras, y basta con el comienzo de cada una: se busca mientras se escribe.
@@ -52,9 +58,7 @@ export function memoriasPara(ad, persona) {
     async asignar({ proyecto, repos }) {
       exigir();
       if (!Array.isArray(repos) || repos.length > 1000 || repos.some(r => typeof r !== 'string' || r.length > 1000)) falla(400, 'La lista de repositorios no es válida');
-      if (typeof proyecto !== 'string' || !proyecto || proyecto.includes('/')) falla(400, 'Falta el proyecto');
-      const [hay] = await ad.todos('SELECT 1 AS si FROM notas_archivos WHERE borrada = 0 AND (ruta = ? AND tipo = ? OR substr(ruta, 1, length(?)) = ?) LIMIT 1', [proyecto, 'carpeta', `${proyecto}/`, `${proyecto}/`]);
-      if (!hay) falla(404, `No existe el proyecto: ${proyecto}`);
+      await exigirProyecto(ad, proyecto);
       await ad.lote([olvidarRepos(proyecto), {
         sql: 'INSERT INTO proyectos_repos (repo, proyecto) SELECT DISTINCT value, ? FROM json_each(?) WHERE true ON CONFLICT (repo) DO UPDATE SET proyecto = excluded.proyecto',
         args: [proyecto, JSON.stringify(repos)],

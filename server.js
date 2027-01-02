@@ -159,7 +159,7 @@ const herramientas = [
       return lineas.join('\n');
     },
   },
-  ...herramientasNotas({ db, config: almacen.config, base: proyectoActual.raiz || dirActual }),
+  ...herramientasNotas({ db, config: almacen.config, base: proyectoActual.raiz || dirActual, repo: () => ({ id: proyectoActual.id, modo: almacen.ajustes(proyectoActual).modo }) }),
 ];
 
 // Las notas en línea, o null si están solo en este equipo (entonces se buscan como documentación).
@@ -201,7 +201,9 @@ async function atender(msg) {
           'bitacora_nota_escribir, y los archivos .md se copian con bitacora_nota_importar. ' +
           'Cuando el usuario pida guardar algo en la bitácora, elige tú el formato: un dato corto va en bitacora_guardar; algo extenso (una tabla, un flujo, ' +
           'un análisis) va en una nota del proyecto, que él puede ver y editar, y además en una memoria de una línea que diga qué nota es ("Detalle en la nota [[Proyecto/Nota]]"). ' +
-          'No copies el mismo contenido en los dos lados. Si falta el proyecto de notas, créalo con el nombre del repositorio, y dile siempre dónde quedó. ' +
+          'No copies el mismo contenido en los dos lados. Si falta el proyecto de notas, créalo con el nombre del repositorio, asócialo a él (bitacora_nota_organizar, "asociar"), y dile siempre dónde quedó. ' +
+          'La nota BITACORA de cada proyecto se te entrega al abrir una sesión en sus repositorios: tiene lo que siempre debes saber y dónde buscar el resto. ' +
+          'Si el usuario pide armarla, revisa sus memorias y notas, muéstrale un borrador de una página como máximo (hasta 4.000 caracteres) y guárdala cuando lo apruebe. ' +
           'Si pide guardar "lo que hay" de un proyecto con documentos .md, cuéntale cuántos son y pregunta si los copias completos o guardas un resumen.' +
           (almacen.ajustes(proyectoActual).modo === 'local' && enLinea(leerConfig())
             ? ' Este proyecto está marcado como local y las notas están en línea: no pases información suya a las notas sin preguntarle al usuario.' : ''),

@@ -2,8 +2,10 @@
 // POST /api  { op, args }  con  Authorization: Bearer <TOKEN>  →  { resultado } o { error }
 import { ESQUEMA, OPERACIONES as OPERACIONES_MOTOR } from '../motor.js';
 import { ESQUEMA_NOTAS, OPERACIONES_NOTAS } from '../notas/notas-d1.js';
+import { OPERACIONES_CONTEXTO } from './contexto.js';
+import { ESQUEMA_REPOS } from './memorias.js';
 
-const OPERACIONES = { ...OPERACIONES_MOTOR, ...OPERACIONES_NOTAS };
+const OPERACIONES = { ...OPERACIONES_MOTOR, ...OPERACIONES_NOTAS, ...OPERACIONES_CONTEXTO };
 
 // Adaptador de D1 para motor.js.
 export function adaptadorD1(d1) {
@@ -43,7 +45,7 @@ export default {
 
     try {
       if (!esquemaListo) {
-        await env.DB.batch([...ESQUEMA, ...ESQUEMA_NOTAS].map(sql => env.DB.prepare(sql)));
+        await env.DB.batch([...ESQUEMA, ...ESQUEMA_NOTAS, ...ESQUEMA_REPOS].map(sql => env.DB.prepare(sql)));
         esquemaListo = true;
       }
       return json({ resultado: await OPERACIONES[op](adaptadorD1(env.DB), args) ?? null });

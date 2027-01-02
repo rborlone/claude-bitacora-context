@@ -3,6 +3,8 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { abrirAlmacen } from '../almacen.js';
+import { textoInicio } from '../contexto.js';
+import { enLinea } from '../notas/en-linea.js';
 import { infoProyecto } from '../proyecto.js';
 import { leerEntrada } from './leer-entrada.js';
 
@@ -18,16 +20,10 @@ try {
 
   const p = infoProyecto(cwd);
   const { modo } = almacen.ajustes(p);
-  const { memorias } = await almacen.recientes({ p, limite: 15 });
-  const lineas = [
-    '# Bitácora: memoria persistente (servidor MCP "bitacora")',
-    'Herramientas: bitacora_buscar (memorias + conversaciones pasadas, incluso compactadas + documentación indexada), bitacora_guardar, bitacora_indexar, bitacora_recientes, bitacora_olvidar, bitacora_modo (local o nube por proyecto).',
-    'Notas del usuario en markdown: bitacora_notas (listar y buscar), bitacora_nota_leer, bitacora_nota_escribir, bitacora_nota_organizar, bitacora_nota_importar (archivos .md), bitacora_notas_abrir (la app), bitacora_notas_conectar.',
-    'Antes de preguntar algo que pudo tratarse en otra sesión, búscalo. Guarda decisiones, hechos y preferencias que valga la pena recordar.',
-  ];
-  if (memorias.length) {
-    lineas.push('', `## Memorias recientes de ${p.id} (${modo})`);
-    for (const m of memorias) lineas.push(`- #${m.id} [${m.tipo}] ${m.creado.slice(0, 10)}: ${m.texto.replace(/\s+/g, ' ').slice(0, 300)}`);
-  }
-  process.stdout.write(lineas.join('\n') + '\n');
+  // El proyecto de notas se consulta solo si este repositorio vive en la nube. Si falla, se entregan igual las memorias.
+  const conNotas = modo === 'nube' && almacen.nube && enLinea(almacen.config);
+  const [{ memorias }, contexto] = await Promise.all([
+    almacen.recientes({ p, limite: 15 }), conNotas ? almacen.nube.notasContexto({ repo: p.id }).catch(() => null) : null,
+  ]);
+  process.stdout.write(textoInicio({ p, modo, memorias, contexto }));
 } catch {}
