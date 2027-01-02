@@ -7,8 +7,7 @@ import { crearGrafo } from './grafo.js';
 import { crearMemorias, resumen } from './memorias.js';
 import { crearTabla } from './tabla.js';
 import {
-  Indice, carpetaDe, conExtension, conSufijo, enlacesDe, enmascararCodigo, esCsv, esNota, nombreArchivo, nombreDe, plano, proyectoDe, separarFrontmatter, sinMd, unir,
-} from './enlaces.js';
+  Indice, carpetaDe, conExtension, conSufijo, enlacesDe, enmascararCodigo, esCsv, esNota, nombreArchivo, nombreDe, plano, proyectoDe, separarFrontmatter, sinMd, unir, partirEtiquetas } from './enlaces.js';
 
 const $ = id => document.getElementById(id);
 const memoria = { // preferencias de la vista; si el navegador no deja guardar, no pasa nada
@@ -251,6 +250,27 @@ md.inline.ruler.before('link', 'wiki', (st, silencio) => {
   return true;
 });
 md.inline.ruler.before('wiki', 'embebido', (st, s) => (st.src.startsWith('![[', st.pos) ? md.inline.ruler.__rules__.find(r => r.name === 'wiki').fn(st, s) : false));
+// Las #etiquetas del texto se ven como tales; las que están dentro de un enlace o de código quedan igual.
+md.core.ruler.push('etiquetas', st => {
+  for (const b of st.tokens) {
+    if (b.type !== 'inline' || !b.content.includes('#')) continue;
+    let enlace = 0;
+    b.children = b.children.flatMap((t, i, todos) => {
+      if (t.type === 'link_open') enlace++; else if (t.type === 'link_close') enlace--;
+      if (t.type !== 'text' || enlace || !t.content.includes('#')) return [t];
+      const suelto = !i || /^(soft|hard)break$/.test(todos[i - 1].type); // pegada a otra cosa, como en **a**#b, no es etiqueta
+      return partirEtiquetas(suelto ? t.content : `\0${t.content}`).map(p => {
+        const n = new st.Token(p.etiqueta ? 'etiqueta' : 'text', '', 0);
+        n.content = p.etiqueta ?? p.texto.replace('\0', '');
+        return n;
+      });
+    });
+  }
+});
+md.renderer.rules.etiqueta = (t, i) => {
+  const e = md.utils.escapeHtml(t[i].content);
+  return `<button class="etiqueta" data-etiqueta="${e}" title="Buscar las notas con esta etiqueta"><span>#</span>${e}</button>`;
+};
 const externa = u => /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(u);
 const partir = u => u.split('#').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
 md.renderer.rules.imagen_local = (t, i) => `<img data-local="${md.utils.escapeHtml(t[i].meta.ruta)}" alt="${md.utils.escapeHtml(t[i].meta.alt)}">`;
@@ -353,7 +373,14 @@ function pintarVista() {
   }
   pintarPanel(titulos(texto));
 }
+function buscarEtiqueta(e) {
+  document.body.classList.remove('sin-lateral'); // los resultados salen ahí
+  $('buscar').value = `#${e}`;
+  buscar();
+}
 $('vista').addEventListener('click', e => {
+  const tag = e.target.closest('[data-etiqueta]');
+  if (tag) return buscarEtiqueta(tag.dataset.etiqueta);
   const a = e.target.closest('a');
   if (!a || a.target === '_blank' || e.metaKey || e.ctrlKey) return;
   e.preventDefault();
@@ -618,7 +645,7 @@ function pintarEtiquetas() {
     cuenta.set(k, { texto: cuenta.get(k)?.texto ?? e, n: (cuenta.get(k)?.n ?? 0) + 1 });
   }
   $('etiquetas').replaceChildren(...[...cuenta.values()].sort((a, b) => b.n - a.n || a.texto.localeCompare(b.texto)).map(x =>
-    el('button', { className: 'etiqueta', onclick: () => { $('buscar').value = `#${x.texto}`; buscar(); } }, `#${x.texto}`, el('small', {}, String(x.n)))));
+    el('button', { className: 'etiqueta', title: `#${x.texto}`, onclick: () => buscarEtiqueta(x.texto) }, x.texto, el('small', {}, String(x.n)))));
 }
 
 const abiertas = new Set(memoria.leer('abiertas', []));

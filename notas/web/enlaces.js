@@ -72,6 +72,21 @@ export function extraerEnlaces(md) {
   return enlaces.sort((a, b) => a.inicio - b.inicio);
 }
 
+const ETIQUETA = /(?<=^|\s)#([\p{L}\p{N}_/-]+)/gmu;
+// Parte un texto en trozos, para mostrar sus etiquetas como tales. "#123" no es una etiqueta.
+export function partirEtiquetas(texto) {
+  const r = [];
+  let i = 0;
+  for (const m of texto.matchAll(ETIQUETA)) {
+    if (!/[^\d]/.test(m[1])) continue;
+    if (m.index > i) r.push({ texto: texto.slice(i, m.index) });
+    r.push({ etiqueta: m[1] });
+    i = m.index + m[0].length;
+  }
+  if (i < texto.length) r.push({ texto: texto.slice(i) });
+  return r;
+}
+
 // Etiquetas del cuerpo (#tema/subtema) y del frontmatter (tags: [a, b], tags: a, b o una lista).
 export function extraerEtiquetas(md) {
   const { datos, largo } = separarFrontmatter(md);
@@ -85,7 +100,7 @@ export function extraerEtiquetas(md) {
     m[1].replace(/^\[|\]\s*$/g, '').split(/[,\s]+/).forEach(agregar);
     m[2].split('\n').forEach(l => agregar(l.replace(/^\s*-\s+/, '')));
   }
-  for (const x of enmascararCodigo(md.slice(largo)).matchAll(/(?<=^|\s)#([\p{L}\p{N}_/-]+)/gmu)) agregar(x[1]);
+  for (const x of enmascararCodigo(md.slice(largo)).matchAll(ETIQUETA)) agregar(x[1]);
   return [...vistas.values()];
 }
 
