@@ -101,6 +101,7 @@
         <label>Etiqueta <select id="grafo-etiqueta"></select></label>
         <label><input type="checkbox" id="grafo-sueltas"> Notas sin enlaces</label>
         <label><input type="checkbox" id="grafo-faltan"> Notas por crear</label>
+        <label id="grafo-memorias-opcion" hidden><input type="checkbox" id="grafo-memorias"> Memorias</label>
         <span id="grafo-cuenta" role="status"></span>
         <button id="grafo-menos" aria-label="Alejar">−</button><button id="grafo-mas" aria-label="Acercar">+</button><button id="grafo-ajustar">Ajustar</button>
         <button id="grafo-cerrar">Cerrar</button>
@@ -113,6 +114,7 @@
         <input id="memorias-buscar" type="search" placeholder="Buscar en las memorias" aria-label="Buscar en las memorias" autocomplete="off">
         <label>Repositorio <select id="memorias-proyecto"></select></label>
         <label>Tipo <select id="memorias-tipo"></select></label>
+        <label>Estado <select id="memorias-estado"><option value="vigentes">Vigentes</option><option value="fijada">Fijadas</option><option value="archivada">Archivadas</option><option value="todas">Todas</option></select></label>
         <button id="memorias-repos" title="Elegir los repositorios de este proyecto" hidden>Repositorios…</button>
         <span id="memorias-cuenta" role="status"></span>
         <button id="memorias-cerrar">Cerrar</button>

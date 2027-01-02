@@ -296,6 +296,9 @@ assert.ok(grande.length < 10000 && /#n0 /.test(grande) && /Está recortado/.test
 const sinNotas = textoInicio({ ...lleno, contexto: null });
 assert.ok(sinNotas.includes('#n14 ') && !sinNotas.includes('asociado'), 'sin proyecto de notas caben las 15');
 assert.match(textoInicio({ ...lleno, contexto: { proyecto: null } }), /no está asociado/);
+const conFijadas = textoInicio({ ...lleno, memorias: lleno.memorias.map((m, i) => ({ ...m, estado: i < 10 ? 'fijada' : null })) });
+assert.ok(conFijadas.length < 10000 && conFijadas.indexOf('Memorias fijadas') < conFijadas.indexOf('Memorias recientes') && /#n9 /.test(conFijadas) && /#n10 /.test(conFijadas), String(conFijadas.length));
+assert.ok(!textoInicio({ ...lleno, contexto: null }).includes('Memorias fijadas'));
 
 servidor.close();
 rmSync(tmp, { recursive: true });

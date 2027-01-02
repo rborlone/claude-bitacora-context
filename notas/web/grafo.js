@@ -61,7 +61,14 @@ export function crearGrafo(lienzo, { alElegir, alApuntar = () => {}, compacto = 
     }
     return colores.get(variable);
   }
-  const radio = n => (compacto ? 4 : 4 + Math.min(Math.sqrt(n.grado) * 1.8, 11)) + (n.actual ? 2 : 0);
+  const radio = n => (n.radio ?? (compacto ? 4 : 4 + Math.min(Math.sqrt(n.grado) * 1.8, 11))) + (n.actual ? 2 : 0);
+  // Notas: círculos; repositorios: cuadrados; memorias: rombos. Así no todo depende del color.
+  function trazar(n, x, y, r) {
+    ctx.beginPath();
+    if (n.forma === 'cuadro') ctx.rect(x - r, y - r, 2 * r, 2 * r);
+    else if (n.forma === 'rombo') { ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); }
+    else ctx.arc(x, y, r, 0, Math.PI * 2);
+  }
 
   function encuadrar() {
     if (!nodos.length || !ancho) return;
@@ -94,7 +101,7 @@ export function crearGrafo(lienzo, { alElegir, alApuntar = () => {}, compacto = 
     for (const n of nodos) {
       const [x, y] = enPantalla(n), r = radio(n) * escala;
       ctx.globalAlpha = destaca(n) ? 1 : 0.2;
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      trazar(n, x, y, r);
       ctx.fillStyle = color(n.falta ? '--hoja' : n.color); ctx.fill();
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = color(n.falta ? '--suave' : '--hoja'); ctx.stroke();
@@ -104,9 +111,11 @@ export function crearGrafo(lienzo, { alElegir, alApuntar = () => {}, compacto = 
     // Nombres: primero los importantes, y solo los que caben sin pisarse.
     ctx.font = `${compacto ? 11 : 12}px ${getComputedStyle(lienzo).fontFamily}`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
-    const puestos = [], peso = n => (n === apuntado ? 1e6 : 0) + (cerca?.has(n) ? 1e5 : 0) + (n.actual ? 1e4 : 0) + n.grado;
+    const puestos = [], peso = n => (n === apuntado ? 1e6 : 0) + (cerca?.has(n) ? 1e5 : 0) + (n.actual ? 1e4 : 0) + (n.forma === 'rombo' ? n.grado - 1e3 : n.grado);
     for (const n of [...nodos].sort((a, b) => peso(b) - peso(a))) {
       if (!destaca(n)) continue;
+      // De las memorias, que suelen ser muchas, solo las fijadas; las demás, al acercarse o al apuntar a algo que enlazan.
+      if (n.forma === 'rombo' && !n.fijada && n !== apuntado && vista.z < 2 && !(cerca?.has(n) && apuntado.forma !== 'cuadro')) continue;
       const [x, y] = enPantalla(n);
       if (x < -80 || y < -20 || x > ancho + 80 || y > alto + 20) continue;
       const max = compacto ? 18 : 32, texto = n.texto.length > max && n !== apuntado ? `${n.texto.slice(0, max - 1)}…` : n.texto;

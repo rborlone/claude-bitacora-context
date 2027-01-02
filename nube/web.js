@@ -49,9 +49,11 @@ const RUTAS = {
   'GET /api/llaves': (b, q, c, p, t) => t.listar(),
   'POST /api/llaves': (b, q, c, p, t) => t.crear(c),
   'POST /api/anular-llave': (b, q, c, p, t) => t.anular(c),
-  'GET /api/memorias': (b, q, c, p, t, m) => m.listar({ consulta: q.get('q'), proyecto: q.get('proyecto'), notas: q.get('notas'), tipo: q.get('tipo'), limite: q.get('limite') }),
+  'GET /api/memorias': (b, q, c, p, t, m) => m.listar({ consulta: q.get('q'), proyecto: q.get('proyecto'), notas: q.get('notas'), tipo: q.get('tipo'), estado: q.get('estado'), limite: q.get('limite') }),
   'POST /api/repositorios': (b, q, c, p, t, m) => m.asignar(c),
   'PUT /api/memoria': (b, q, c, p, t, m) => m.corregir(c),
+  'GET /api/memorias-grafo': (b, q, c, p, t, m) => m.grafo(),
+  'POST /api/marcar-memoria': (b, q, c, p, t, m) => m.marcar(c),
   'POST /api/borrar-memoria': (b, q, c, p, t, m) => m.borrar(c),
 };
 async function leerCuerpo(req) {

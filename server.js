@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync, realpathSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { abrirAlmacen } from './almacen.js';
+import { MAX_FIJADAS } from './motor.js';
 import { infoProyecto, proyectoDesdeTexto } from './proyecto.js';
 import { leerConfig } from './config.js';
 import { herramientasNotas } from './notas/claude.js';
@@ -22,6 +23,7 @@ const registroListo = almacen.refrescarRegistro().catch(() => {});
 const TIPOS = ['hecho', 'decision', 'tarea', 'nota', 'resumen', 'preferencia'];
 const pProyecto = { type: 'string', description: 'Proyecto: una ruta o una identidad como "github.com/usuario/repo". Por defecto, el proyecto actual. Usa "*" para todos.' };
 const avisos = a => (a.length ? `\n\n⚠ ${a.join('\n⚠ ')}` : '');
+const marca = m => (m.estado ? ` (${m.estado})` : '');
 const dondeVive = d => (d === 'nube' ? 'en la nube' : 'en local');
 
 const herramientas = [
@@ -67,7 +69,7 @@ const herramientas = [
         almacen.buscar({ consulta: a.consulta, p: resolverProyecto(a.proyecto), limite: a.limite ?? 10, incluirHistorial, incluirDocumentos }),
         incluirDocumentos ? buscarNotas(a.consulta, a.limite ?? 10) : null,
       ]);
-      const mem = r.memorias.map(m => `#${m.id} [${m.tipo}] ${m.creado.slice(0, 10)} ${m.tags ? `(${m.tags}) ` : ''}${m.texto}`);
+      const mem = r.memorias.map(m => `#${m.id} [${m.tipo}]${marca(m)} ${m.creado.slice(0, 10)} ${m.tags ? `(${m.tags}) ` : ''}${m.texto}`);
       const msj = r.mensajes.map(m => `${m.ts.slice(0, 16)} ${m.rol} · sesión ${m.sesion.slice(0, 8)} · ${m.proyecto}\n  ${m.fragmento}`);
       const salida = [`## Memorias (${mem.length})`, ...(mem.length ? mem : ['—'])];
       if (incluirHistorial) salida.push(`\n## Historial (${msj.length})`, ...(msj.length ? msj : ['—']));
@@ -81,14 +83,14 @@ const herramientas = [
   },
   {
     name: 'bitacora_recientes',
-    description: 'Lista las memorias más recientes del proyecto.',
+    description: 'Lista las memorias del proyecto: primero las fijadas y después las más recientes. Las archivadas solo salen con archivadas=true.',
     inputSchema: {
       type: 'object',
-      properties: { proyecto: pProyecto, limite: { type: 'number', description: 'Por defecto 15.' } },
+      properties: { proyecto: pProyecto, limite: { type: 'number', description: 'Por defecto 15.' }, archivadas: { type: 'boolean', description: 'Listar solo las archivadas.' } },
     },
     run: async a => {
-      const r = await almacen.recientes({ p: resolverProyecto(a.proyecto), limite: a.limite ?? 15 });
-      const lista = r.memorias.map(m => `#${m.id} [${m.tipo}] ${m.creado.slice(0, 10)} ${m.texto}`).join('\n');
+      const r = await almacen.recientes({ p: resolverProyecto(a.proyecto), limite: a.limite ?? 15, archivadas: a.archivadas === true });
+      const lista = r.memorias.map(m => `#${m.id} [${m.tipo}]${marca(m)} ${m.creado.slice(0, 10)} ${m.texto}`).join('\n');
       return (lista || 'Sin memorias.') + avisos(r.avisos);
     },
   },
@@ -116,6 +118,31 @@ const herramientas = [
         : `✓ ${r.nombre}: ${r.archivos} archivos, ${r.actualizados} indexados (${r.fragmentos} fragmentos), ${r.eliminados} quitados`);
       const fuentes = listarFuentes(db).map(f => `- ${f.nombre} · ${f.archivos} archivos, ${f.fragmentos} fragmentos · ${f.ruta}`);
       return [...cambios, '', `## Fuentes registradas (${fuentes.length})`, ...(fuentes.length ? fuentes : ['—'])].join('\n');
+    },
+  },
+  {
+    name: 'bitacora_marcar',
+    description: 'Fija o archiva memorias. Una fijada se entrega siempre al abrir una sesión en su repositorio, aunque sea antigua ' +
+      `(máximo ${MAX_FIJADAS} por repositorio); una archivada deja de entregarse y de listarse, pero bitacora_buscar la sigue encontrando. ` +
+      'Úsala cuando el usuario lo pida, o propónselo; para algo incorrecto usa bitacora_olvidar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: ['string', 'number'] }, description: 'Ids de las memorias, p. ej. ["n12", "n15"].' },
+        accion: { type: 'string', enum: ['fijar', 'archivar', 'normal'], description: '"normal" la suelta o la desarchiva.' },
+      },
+      required: ['ids', 'accion'],
+    },
+    run: async a => {
+      const acciones = { fijar: ['fijada', 'fijada'], archivar: ['archivada', 'archivada'], normal: [null, 'sin marca'] };
+      if (!Object.hasOwn(acciones, a.accion)) throw new Error('La acción debe ser fijar, archivar o normal.');
+      if (!Array.isArray(a.ids) || !a.ids.length || a.ids.length > 50) throw new Error('Indica entre 1 y 50 memorias.');
+      const [estado, texto] = acciones[a.accion], lineas = [];
+      for (const id of a.ids) {
+        const r = await almacen.marcar(id, estado), m = `#${String(id).replace(/^#/, '')}`;
+        lineas.push(r === 'ok' ? `Memoria ${m}: ${texto}.` : r === 'lleno' ? `Memoria ${m}: no se fijó, su repositorio ya tiene ${MAX_FIJADAS} fijadas. Suelta una primero.` : `No existe la memoria ${m}.`);
+      }
+      return lineas.join('\n');
     },
   },
   {

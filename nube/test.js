@@ -461,6 +461,13 @@ assert.deepEqual([lm.memorias.map(x => x.texto), lm.hayMas, lm.proyectos.map(x =
 assert.equal((await jefa.api('GET', '/api/arbol')).yo.memorias, true);
 const buscarM = async x => (await jefa.api('GET', `/api/memorias?${x}`)).memorias.length;
 assert.deepEqual([await buscarM('q=evaluacion'), await buscarM('q=contr%20tabl'), await buscarM('q=contr%20serilog'), await buscarM('q=%22*%20('), await buscarM('tipo=decision'), await buscarM('proyecto=~/Proyectos/RN'), await buscarM('limite=1')], [1, 1, 0, 0, 1, 1, 1]);
+// Fijar y archivar.
+const [serilog, tabla] = lm.memorias, marcar = (id, estado) => ['POST', '/api/marcar-memoria', { id, estado }];
+await estados(jefa, [[200, ...marcar(tabla.id, 'fijada')], [200, ...marcar(serilog.id, 'archivada')], [400, ...marcar(tabla.id, 'x')], [400, ...marcar('x', null)], [404, ...marcar(9999, null)], [400, 'GET', '/api/memorias?estado=x']]);
+assert.deepEqual([await buscarM(''), await buscarM('estado=fijada'), await buscarM('estado=archivada'), await buscarM('estado=todas'), await buscarM('q=serilog'), await buscarM('q=serilog&estado=todas'), await buscarM(`q=%23n${serilog.id}&tipo=tarea`)], [1, 1, 1, 2, 0, 1, 1]);
+assert.deepEqual((await jefa.api('GET', '/api/memorias')).proyectos.map(x => x.n), [0, 1], 'la cuenta sigue al filtro');
+assert.deepEqual((await nube.recientes({})).map(x => [x.id, x.estado]), [[tabla.id, 'fijada']], 'Claude recibe lo mismo');
+await estados(jefa, [[200, ...marcar(tabla.id, null)], [200, ...marcar(serilog.id, null)]]);
 // Cada repositorio pertenece a un proyecto de notas; la relación sigue al proyecto si se renombra y desaparece si se borra.
 await jefa.api('POST', '/api/proyecto', { nombre: 'RN' }); await jefa.api('POST', '/api/proyecto', { nombre: 'Ap' });
 const asignar = (proyecto, repos) => ['POST', '/api/repositorios', { proyecto, repos }], deNotas = async p => (await jefa.api('GET', `/api/memorias?notas=${p}`)).memorias.map(x => x.proyecto);
@@ -474,6 +481,10 @@ assert.deepEqual([await deNotas('RedN'), await deNotas('RN'), await deNotas('Ap'
 await nube.notasAsociar({ repo: 'github.com/yo/app', proyecto: 'RedN' });
 assert.equal((await deNotas('RedN')).length, 2);
 assert.equal((await nube.notasContexto({ repo: '~/Proyectos/RN' })).memorias, 2);
+await nube.guardar({ clave: 'm3', proyecto: 'suelto', tipo: 'nota', creado: '2026-01-04', tags: '', texto: `${'x'.repeat(300)} ver [[RedN/Inicio]]` });
+const mg = (await jefa.api('GET', '/api/memorias-grafo')).memorias;
+assert.deepEqual(mg.map(x => [x.proyecto, x.notas, x.enlaces, x.texto.length <= 200]), [['suelto', null, ['RedN/Inicio'], true], ['github.com/yo/app', 'RedN', [], true], ['~/Proyectos/RN', 'RedN', [], true]]);
+await nube.olvidar({ id: mg[0].id });
 const mem = lm.memorias[1], cambio = { id: mem.id, texto: 'La tabla une evaluadores', tipo: 'nota', tags: 'x', previo: mem.texto };
 await jefa.api('POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'H', rol: 'editor' });
 await jefa.api('POST', '/api/general', { correo: 'ana@x.cl', general: true });
@@ -482,7 +493,7 @@ await ana.entrar('ana@x.cl'); await eva.entrar('eva@x.cl');
 globalThis.fetch = fetchReal;
 for (const n of [ana, eva]) {
   assert.equal((await n.api('GET', '/api/arbol')).yo.memorias, undefined);
-  await estados(n, [[403, 'GET', '/api/memorias'], [403, ...asignar('H', [])], [403, 'PUT', '/api/memoria', cambio], [403, 'POST', '/api/borrar-memoria', { id: mem.id }]]);
+  await estados(n, [[403, 'GET', '/api/memorias'], [403, 'GET', '/api/memorias-grafo'], [403, ...marcar(mem.id, 'fijada')], [403, ...asignar('H', [])], [403, 'PUT', '/api/memoria', cambio], [403, 'POST', '/api/borrar-memoria', { id: mem.id }]]);
 }
 await estados(new Navegador(), [[401, 'GET', '/api/memorias'], [401, 'POST', '/api/borrar-memoria', { id: mem.id }]]);
 await estados(jefa, [[400, 'PUT', '/api/memoria', { ...cambio, texto: ' ' }], [400, 'PUT', '/api/memoria', { ...cambio, tipo: 'x' }], [400, 'PUT', '/api/memoria', { ...cambio, id: 'x' }],

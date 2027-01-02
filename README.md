@@ -64,7 +64,7 @@ Solo hacen falta para configurar la nube y para tareas de mantención.
 
 | Cuándo | Qué pasa |
 |---|---|
-| Inicias, reanudas o compactas una sesión | Claude recibe las memorias más recientes del repositorio (hasta 15) y, si tiene un proyecto de notas, su [BITACORA.md](#bitacoramd-lo-que-claude-siempre-debe-saber) y la lista de sus notas. En segundo plano se importan las conversaciones y la documentación que cambiaron |
+| Inicias, reanudas o compactas una sesión | Claude recibe las memorias del repositorio, primero las [fijadas](#fijar-y-archivar) y después las más recientes (hasta 15 en total), y, si tiene un proyecto de notas, su [BITACORA.md](#bitacoramd-lo-que-claude-siempre-debe-saber) y la lista de sus notas. En segundo plano se importan las conversaciones y la documentación que cambiaron |
 | Claude termina cada respuesta | Se guardan los mensajes nuevos |
 | Antes de compactar y al cerrar la sesión | Se guarda todo lo pendiente |
 
@@ -73,10 +73,20 @@ Solo hacen falta para configurar la nube y para tareas de mantención.
 - *"Guarda esto en la bitácora"*. Claude elige el formato: un dato corto queda como memoria; algo extenso, como nota del proyecto, con una memoria corta
   que la nombra.
 - *"Guarda lo que tienes de este proyecto"*. Si hay documentos `.md`, te dice cuántos son y pregunta si los copia completos o guarda un resumen.
+- *"Fija esa memoria"* · *"Archiva las memorias de la migración, ya terminó"*
 - *"¿Qué memorias tienes de este proyecto?"* · *"Olvida la memoria #12, ya no aplica"*
 - *"Busca en todos los proyectos cómo configuramos Serilog"*
 - *"Indexa la wiki que está en ~/Proyectos/mi-wiki"* · *"¿Qué dice la wiki sobre los respaldos?"*
 - *"Pon este proyecto en la nube"* · *"¿Qué proyectos están en la nube?"*
+
+### Fijar y archivar
+
+Claude recibe al empezar solo 15 memorias, así que una importante pero antigua puede quedar fuera.
+
+- **Fijar:** la recibe siempre, primero y con más detalle. Hasta 10 por repositorio, para que queden lugares para las recientes.
+- **Archivar:** deja de recibirla al empezar, pero la encuentra si la busca. Sirve para lo que ya terminó y no quieres borrar.
+
+Se le pide a Claude o se hace en la app en línea, en *Memorias*. Las dos se pueden deshacer.
 
 ### Cómo se separan los proyectos
 
@@ -106,7 +116,8 @@ Claude las elige solo; no hace falta nombrarlas.
 |---|---|
 | `bitacora_buscar` | Busca en memorias, conversaciones, documentación y notas |
 | `bitacora_guardar` | Guarda una memoria |
-| `bitacora_recientes` | Lista las memorias más recientes del proyecto |
+| `bitacora_recientes` | Lista las memorias del proyecto: las fijadas y las más recientes, o las archivadas |
+| `bitacora_marcar` | Fija o archiva memorias, o les quita la marca |
 | `bitacora_olvidar` | Borra una memoria por su id (los de la nube son como `n12`) |
 | `bitacora_indexar` | Indexa una carpeta o archivo de markdown, reindexa las fuentes o quita una |
 | `bitacora_modo` | Muestra o cambia si un proyecto vive en local o en la nube, y si se filtran sus secretos |
@@ -135,7 +146,8 @@ mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
   corrigen al mover o renombrar, y cada nota muestra cuáles la enlazan. Si hay varias con el mismo nombre, se prefiere la del mismo proyecto.
 - **Grafo:** el botón *Grafo* muestra cada nota como un punto y cada enlace como una línea, en el proyecto elegido o en todos (un color por proyecto).
   Haz clic en un punto para abrir la nota, arrastra para mover y usa la rueda o dos dedos para acercar. Se filtra por etiqueta, y los puntos vacíos son
-  notas enlazadas que todavía no existen. El panel derecho muestra las notas conectadas con la que está abierta.
+  notas enlazadas que todavía no existen. En línea, también muestra las [memorias](#memorias): cada rombo es una, unida a su repositorio (un cuadrado) y a las
+  notas que menciona. El panel derecho muestra las notas conectadas con la que está abierta.
 - **Diagramas:** un bloque de código `mermaid` se ve como diagrama (flujos, secuencias, estados, Gantt…), y uno `dbml`, como modelo de base de datos, con el
   mismo lenguaje de [dbdiagram.io](https://dbdiagram.io). Haz clic en el diagrama para ampliarlo. También se los puedes pedir a Claude:
   *"dibuja en una nota el modelo de datos de este proyecto"*.
@@ -300,10 +312,11 @@ aparecen a su nombre. *Notas borradas*, abajo a la izquierda, permite recuperarl
 
 ### Memorias
 
-*Memorias*, arriba a la izquierda, muestra lo que Claude guardó en la bitácora, desde lo más reciente. Se busca y se filtra por repositorio y tipo, y en
-cada una puedes:
+*Memorias*, arriba a la izquierda, muestra lo que Claude guardó en la bitácora, desde lo más reciente. Se busca (también por número, como `#n12`) y se filtra por
+repositorio, tipo y estado, y en cada una puedes:
 
 - **Corregir:** lo que cambies es lo que Claude recibirá después.
+- **Fijar o archivar:** ver [Fijar y archivar](#fijar-y-archivar). Por defecto se ven las vigentes; con *Estado* eliges las fijadas, las archivadas o todas.
 - **Convertir en nota:** el texto pasa a una nota y la memoria queda en una línea que la enlaza.
 - **Borrar:** es definitivo.
 
@@ -465,6 +478,7 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 
 ## Versiones
 
+- **0.12.0**: memorias fijadas y archivadas, y memorias en el grafo. Requiere `npm run configurar`, `npm run configurar-web` y actualizar el plugin.
 - **0.11.1**: letra sin serifa al leer, y etiquetas que se ven como tales y se pueden apretar. Requiere `npm run configurar-web`.
 - **0.11.0**: tablas CSV que se suben, leen y editan en la app y con Claude; barra de formato en el editor. Requiere volver a desplegar los dos Workers y actualizar
   el plugin. Si usas la copia en tu carpeta, los `.csv` que ya estén en ella también se subirán.
@@ -486,7 +500,7 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 ### Ideas para más adelante
 
 - Actualizar en las notas solo los documentos que cambiaron
-- Fijar y archivar memorias, cambiarlas de repositorio y mostrarlas en el grafo
+- Cambiar memorias de repositorio
 - Ver las conversaciones en la app
 - Imágenes en las notas en línea, notas diarias y plantillas
 - Búsqueda por significado, con embeddings locales

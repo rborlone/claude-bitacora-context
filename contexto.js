@@ -6,7 +6,7 @@ const corto = (t, n) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t)
 export function textoInicio({ p, modo, memorias, contexto }) {
   const partes = [[
     '# Bitácora: memoria persistente (servidor MCP "bitacora")',
-    'Herramientas: bitacora_buscar (memorias + conversaciones pasadas, incluso compactadas + documentación indexada + notas), bitacora_guardar, bitacora_indexar, bitacora_recientes, bitacora_olvidar, bitacora_modo (local o nube por proyecto).',
+    'Herramientas: bitacora_buscar (memorias + conversaciones pasadas, incluso compactadas + documentación indexada + notas), bitacora_guardar, bitacora_indexar, bitacora_recientes, bitacora_marcar (fijar o archivar), bitacora_olvidar, bitacora_modo (local o nube por proyecto).',
     'Notas del usuario en markdown: bitacora_notas (listar y buscar), bitacora_nota_leer, bitacora_nota_escribir, bitacora_nota_organizar, bitacora_nota_importar (archivos .md), bitacora_notas_abrir (la app), bitacora_notas_conectar.',
     'Antes de preguntar algo que pudo tratarse en otra sesión, búscalo. Guarda decisiones, hechos y preferencias que valga la pena recordar.',
   ].join('\n')];
@@ -40,15 +40,19 @@ export function textoInicio({ p, modo, memorias, contexto }) {
     partes.push('Este repositorio no está asociado a un proyecto de notas. Si el usuario lo pide o le creas un proyecto, asócialo con bitacora_nota_organizar, accion "asociar".');
   }
 
-  if (memorias.length) {
-    const titulo = `## Memorias recientes de ${p.id} (${modo})`;
-    const libre = TOPE - partes.join('\n\n').length - titulo.length - 4;
+  // Las fijadas van primero, con más texto; las recientes ocupan lo que quede.
+  const agregar = (titulo, lista, largos, parte) => {
+    if (!lista.length) return;
+    const libre = (TOPE - partes.join('\n\n').length) * parte - titulo.length - 4;
     const linea = (m, n) => `- #${m.id} [${m.tipo}] ${m.creado.slice(0, 10)}: ${corto(m.texto.replace(/\s+/g, ' '), n)}`;
     const cabe = l => l.join('\n').length <= libre;
     let lineas = [];
-    for (const n of [300, 240, 180, 140]) if (cabe(lineas = memorias.map(m => linea(m, n)))) break;
+    for (const n of largos) if (cabe(lineas = lista.map(m => linea(m, n)))) break;
     while (lineas.length && !cabe(lineas)) lineas.pop();
     if (lineas.length) partes.push([titulo, ...lineas].join('\n'));
-  }
+  };
+  const fijadas = memorias.filter(m => m.estado === 'fijada'), otras = memorias.filter(m => m.estado !== 'fijada');
+  agregar(`## Memorias fijadas de ${p.id} (${modo}): el usuario quiere que siempre las tengas presentes`, fijadas, [800, 500, 300, 200, 120, 80], otras.length ? Math.min(0.2 + 0.05 * fijadas.length, 0.7) : 1);
+  agregar(`## Memorias recientes de ${p.id} (${modo})`, otras, [300, 240, 180, 140, 110], 1);
   return `${partes.join('\n\n')}\n`;
 }

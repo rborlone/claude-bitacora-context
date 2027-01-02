@@ -31,8 +31,8 @@ export function crearMemorias({ $, el, api, q, intentar, preguntar, resaltado, f
   async function cargar({ callado = false } = {}) {
     const deNotas = alcance(); // el proyecto de notas elegido; '' = todos
     if (deNotas !== alcanceVisto) { alcanceVisto = deNotas; limite = PAGINA; $('memorias-proyecto').value = '*'; }
-    const mio = ++turno, consulta = $('memorias-buscar').value.trim(), tipo = $('memorias-tipo').value, proyecto = $('memorias-proyecto').value;
-    const r = await api('GET', `/api/memorias?limite=${limite}&q=${q(consulta)}&tipo=${q(tipo)}${proyecto === '*' ? '' : `&proyecto=${q(proyecto)}`}${deNotas ? `&notas=${q(deNotas)}` : ''}`);
+    const mio = ++turno, consulta = $('memorias-buscar').value.trim(), tipo = $('memorias-tipo').value, estado = $('memorias-estado').value, proyecto = $('memorias-proyecto').value;
+    const r = await api('GET', `/api/memorias?limite=${limite}&q=${q(consulta)}&tipo=${q(tipo)}&estado=${q(estado)}${proyecto === '*' ? '' : `&proyecto=${q(proyecto)}`}${deNotas ? `&notas=${q(deNotas)}` : ''}`);
     if (mio !== turno || !visible) return;
     const huella = JSON.stringify([r, consulta, deNotas]);
     if (callado && huella === pintado) return;
@@ -62,7 +62,7 @@ export function crearMemorias({ $, el, api, q, intentar, preguntar, resaltado, f
     if (deNotas && !repos.some(p => p.notas === deNotas)) {
       return [texto(`Elige los repositorios de ${deNotas} para ver aquí lo que Claude ha guardado de ellos.`), acciones(el('button', { className: 'principal', onclick: elegirRepos }, 'Elegir repositorios'), todas)];
     }
-    if (consulta || $('memorias-tipo').value) return [texto('Ninguna memoria coincide.'), ...(deNotas ? [acciones(todas)] : [])];
+    if (consulta || $('memorias-tipo').value || $('memorias-estado').value !== 'vigentes') return [texto('Ninguna memoria coincide.'), ...(deNotas ? [acciones(todas)] : [])];
     return [texto(deNotas ? `Todavía no hay memorias de los repositorios de ${deNotas}.` : 'Todavía no hay memorias.')];
   };
 
@@ -105,12 +105,16 @@ export function crearMemorias({ $, el, api, q, intentar, preguntar, resaltado, f
   });
   function tarjeta(m, terminos) {
     const boton = (t, f) => el('button', { ariaLabel: `${t}: memoria n${m.id}`, onclick: f }, t);
-    return el('article', { className: 'memoria' },
-      el('header', {}, el('strong', {}, TIPOS[m.tipo] ?? m.tipo), el('span', { title: m.proyecto }, nombres.get(m.proyecto) ?? m.proyecto), el('time', { dateTime: m.creado }, fecha(m.creado)), el('span', {}, `#n${m.id}`)),
+    const marca = { fijada: 'Fijada', archivada: 'Archivada' }[m.estado];
+    return el('article', { className: `memoria ${m.estado ?? ''}`.trim() },
+      el('header', {}, el('strong', {}, TIPOS[m.tipo] ?? m.tipo), el('span', { title: m.proyecto }, nombres.get(m.proyecto) ?? m.proyecto), el('time', { dateTime: m.creado }, fecha(m.creado)), el('span', {}, `#n${m.id}`), ...(marca ? [el('span', { className: 'estado' }, marca)] : [])),
       el('p', {}, ...conEnlaces(m.texto, terminos)),
-      el('footer', {}, el('span', {}, ...resaltado(m.tags, terminos)), boton('Corregir', () => editar(m)), boton('Convertir en nota', () => convertir(m)), boton('Borrar', () => borrar(m))));
+      el('footer', {}, el('span', {}, ...resaltado(m.tags, terminos)),
+        ...(m.estado === 'archivada' ? [] : [m.estado ? boton('Soltar', marcar(m, null)) : boton('Fijar', marcar(m, 'fijada'))]),
+        m.estado === 'archivada' ? boton('Desarchivar', marcar(m, null)) : boton('Archivar', marcar(m, 'archivada')), boton('Corregir', () => editar(m)), boton('Convertir en nota', () => convertir(m)), boton('Borrar', () => borrar(m))));
   }
 
+  const marcar = (m, estado) => intentar(async () => { await api('POST', '/api/marcar-memoria', { id: m.id, estado }); await cargar(); });
   function editar(m) {
     editando = m;
     $('memoria-titulo').textContent = `Corregir la memoria #n${m.id}`;
@@ -151,20 +155,26 @@ export function crearMemorias({ $, el, api, q, intentar, preguntar, resaltado, f
   $('memorias-tipo').replaceChildren(el('option', { value: '' }, 'Todos'), ...Object.entries(TIPOS).map(([v, t]) => el('option', { value: v }, t)));
   $('memoria-tipo').replaceChildren(...Object.entries(TIPOS).map(([v, t]) => el('option', { value: v }, t)));
   const desdeCero = intentar(() => { limite = PAGINA; $('memorias-lista').scrollTop = 0; return cargar(); });
-  for (const id of ['memorias-tipo', 'memorias-proyecto']) $(id).addEventListener('change', desdeCero);
+  for (const id of ['memorias-tipo', 'memorias-estado', 'memorias-proyecto']) $(id).addEventListener('change', desdeCero);
   let espera;
   $('memorias-buscar').addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(desdeCero, 200); });
 
   return {
     visible: () => visible,
-    async mostrar(consulta) {
+    // `repo`: muestra solo las de ese repositorio.
+    async mostrar(consulta, repo) {
       visible = true;
       document.body.classList.add('con-memorias');
       $('memorias').hidden = false;
       $('ver-memorias').setAttribute('aria-pressed', 'true');
       if (innerWidth <= 720) document.body.classList.add('sin-lateral'); // en el celular la lista taparía las memorias
-      if (consulta !== undefined) { $('memorias-buscar').value = consulta; $('memorias-tipo').value = ''; if ($('memorias-proyecto').options.length) $('memorias-proyecto').value = '*'; }
+      if (consulta !== undefined) { $('memorias-buscar').value = consulta; $('memorias-tipo').value = ''; $('memorias-estado').value = consulta ? 'todas' : 'vigentes'; if ($('memorias-proyecto').options.length) $('memorias-proyecto').value = '*'; }
       if (!$('memorias-proyecto').options.length) $('memorias-proyecto').append(el('option', { value: '*' }, 'Todos'));
+      if (repo !== undefined) {
+        alcanceVisto = alcance(); // para que cargar() no lo devuelva a "Todos"
+        if (![...$('memorias-proyecto').options].some(o => o.value === repo)) $('memorias-proyecto').append(el('option', { value: repo }, repo));
+        $('memorias-proyecto').value = repo;
+      }
       limite = PAGINA;
       await cargar();
     },

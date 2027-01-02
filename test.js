@@ -102,6 +102,21 @@ assert.equal(await local.borrarProyecto({ proyecto: '/p' }), 1);
 // --- migración desde el esquema de v0.3 ---
 const vieja = join(tmp, 'vieja.db');
 const dv = new DatabaseSync(vieja);
+// --- fijar y archivar ---
+{
+  const bd = abrir(':memory:'), m = operaciones(adaptador(bd)), ids = [];
+  for (let i = 0; i < 12; i++) ids.push(await m.guardar({ clave: `f${i}`, proyecto: 'p', tipo: 'nota', creado: `2026-01-${10 + i}`, tags: '', texto: `memoria ${i}` }));
+  for (const id of ids.slice(0, 10)) assert.equal(await m.marcarMemoria({ id, estado: 'fijada' }), 'ok');
+  assert.deepEqual([await m.marcarMemoria({ id: ids[10], estado: 'fijada' }), await m.marcarMemoria({ id: ids[0], estado: 'fijada' }), await m.marcarMemoria({ id: 999, estado: null })], ['lleno', 'ok', 'no existe']);
+  await assert.rejects(m.marcarMemoria({ id: ids[0], estado: 'x' }));
+  assert.deepEqual((await m.recientes({ proyecto: 'p', limite: 11 })).map(x => x.id), [...ids.slice(0, 10).reverse(), ids[11]]);
+  await m.marcarMemoria({ id: ids[0], estado: 'archivada' });
+  assert.equal(await m.marcarMemoria({ id: ids[10], estado: 'fijada' }), 'ok', 'archivar una fijada deja su lugar');
+  assert.equal((await m.recientes({})).length, 11);
+  await m.olvidar({ id: ids[0] });
+  assert.equal(bd.prepare("SELECT COUNT(*) AS n FROM memorias_estado WHERE clave = 'f0'").get().n, 0, 'al borrarla se borra su estado');
+}
+
 dv.exec(`CREATE VIRTUAL TABLE memorias USING fts5(texto, tags, proyecto UNINDEXED, tipo UNINDEXED, creado UNINDEXED);
   CREATE VIRTUAL TABLE mensajes USING fts5(texto, rol UNINDEXED, sesion UNINDEXED, proyecto UNINDEXED, ts UNINDEXED);
   CREATE TABLE importaciones (archivo TEXT PRIMARY KEY, lineas INTEGER NOT NULL);`);
@@ -315,15 +330,24 @@ const llamar = async (name, args) => (await rpc('tools/call', { name, arguments:
 const ini = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
 assert.equal(ini.result.serverInfo.name, 'bitacora');
 srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-assert.equal((await rpc('tools/list')).result.tools.length, 13);
+assert.equal((await rpc('tools/list')).result.tools.length, 14);
 assert.match(await llamar('bitacora_guardar', { texto: 'El PO prioriza el módulo de contratos', tipo: 'decision' }), /#1 guardada en local/);
 assert.match(await llamar('bitacora_buscar', { consulta: 'contratos' }), /\[decision\].*módulo de contratos/);
 assert.match(await llamar('bitacora_buscar', { consulta: 'contratos', proyecto: '/otro' }), /Memorias \(0\)/);
 assert.match(await llamar('bitacora_recientes', {}), /#1/);
+await llamar('bitacora_guardar', { texto: 'Otra de contratos, más nueva' });
+assert.equal(await llamar('bitacora_marcar', { ids: [1, '#99'], accion: 'fijar' }), 'Memoria #1: fijada.\nNo existe la memoria #99.');
+assert.match(await llamar('bitacora_recientes', {}), /^#1 \[decision\] \(fijada\)[\s\S]*#2 /);
+await llamar('bitacora_marcar', { ids: [2], accion: 'archivar' });
+assert.ok(!/#2 /.test(await llamar('bitacora_recientes', {})));
+assert.match(await llamar('bitacora_recientes', { archivadas: true }), /^#2 \[nota\] \(archivada\)[^\n]*$/);
+assert.match(await llamar('bitacora_buscar', { consulta: 'contratos' }), /#1 [\s\S]*#2 \[nota\] \(archivada\)/, 'al buscar sale, al final');
+assert.match(await llamar('bitacora_marcar', { ids: [], accion: 'fijar' }), /^Error: /);
+await llamar('bitacora_olvidar', { id: 2 });
 assert.match(await llamar('bitacora_recientes', { proyecto: join(repo, 'src', 'api') }), /#1/, 'subcarpeta resuelve al proyecto');
 assert.match(await llamar('bitacora_modo', {}), /en local, con filtro de secretos \(según por defecto\)[\s\S]*Proyectos en la nube \(0\)/);
 assert.match(await llamar('bitacora_modo', { modo: 'nube', filtrar_secretos: false }), /en la nube, SIN filtro de secretos\.\nSe movieron 1 filas/);
-assert.match(await llamar('bitacora_recientes', {}), /#n\d+ \[decision\]/);
+assert.match(await llamar('bitacora_recientes', {}), /#n\d+ \[decision\] \(fijada\)/, 'al moverse a la nube sigue fijada');
 assert.match(await llamar('bitacora_guardar', { texto: 'password=abc123456' }), /#n\d+ guardada en la nube\.$/);
 const idNube = /#(n\d+)/.exec(await llamar('bitacora_buscar', { consulta: 'abc123456' }))[1];
 assert.match(await llamar('bitacora_olvidar', { id: idNube }), /borrada/);
