@@ -1,6 +1,6 @@
 # Bitácora
 
-Memoria persistente y notas en markdown para [Claude Code](https://claude.com/claude-code).
+Memoria persistente, notas en markdown y tablas CSV para [Claude Code](https://claude.com/claude-code).
 
 Claude Code olvida: al llenarse el contexto resume la conversación y pierde detalle, y cada sesión nueva parte de cero. Bitácora guarda lo
 importante y lo deja a mano, para Claude y para ti:
@@ -10,9 +10,12 @@ importante y lo deja a mano, para Claude y para ti:
 | **Memorias** | Decisiones, hechos, tareas y preferencias que Claude guarda | Con Claude y, si usas la nube, en el navegador |
 | **Conversaciones** | El historial de tus sesiones, incluso lo que ya se compactó | Buscando con Claude |
 | **Documentación** | Wikis, ADRs y otros `.md` que tú indicas | Buscando con Claude |
-| **Notas** | Tu propia wiki en markdown, por proyectos, al estilo de Obsidian | En el navegador, con Claude y, si quieres, en tus archivos |
+| **Notas** | Tu propia wiki en markdown y tablas CSV, por proyectos, al estilo de Obsidian | En el navegador, con Claude y, si quieres, en tus archivos |
 
-Funciona completo en tu computador, sin cuentas ni dependencias. Si quieres, también en tu propia cuenta de Cloudflare: las mismas memorias en
+**¿Memoria o nota?** Las memorias son cortas, las escribe Claude y le llegan solas al empezar. Las notas son documentos tuyos, que editas y puedes compartir:
+Claude recibe la lista y abre las que necesita. La excepción es [`BITACORA.md`](#bitacoramd-lo-que-claude-siempre-debe-saber), que le llega completa.
+
+Funciona en tu computador, sin cuentas ni dependencias. Si quieres, también en tu propia cuenta de Cloudflare: las mismas memorias en
 todas tus máquinas, y una app en línea con tus notas y memorias, con login de Google y permisos por persona.
 
 ## Contenido
@@ -203,10 +206,10 @@ la carpeta `~/Bitacora`; si no, trabaja en la carpeta de este equipo.
 | Herramienta | Qué hace |
 |---|---|
 | `bitacora_notas` | Lista los proyectos y notas, o busca en ellas |
-| `bitacora_nota_leer` | Lee una nota completa |
-| `bitacora_nota_escribir` | Crea una nota, le agrega texto (al final o en una sección), reemplaza una parte o la reescribe |
+| `bitacora_nota_leer` | Lee una nota completa, o una tabla CSV por partes y con filtro |
+| `bitacora_nota_escribir` | Crea una nota o tabla, le agrega texto (al final o en una sección) o filas, reemplaza una parte o la reescribe |
 | `bitacora_nota_organizar` | Crea un proyecto, le asocia el repositorio actual, mueve o renombra una nota o carpeta, o borra una nota |
-| `bitacora_nota_importar` | Copia archivos `.md`, tablas `.csv` o carpetas completas, tal como están y sin pisar notas existentes. No copia imágenes |
+| `bitacora_nota_importar` | Copia archivos `.md`, tablas `.csv` o los `.md` de una carpeta completa, tal como están y sin pisar notas existentes. No copia imágenes |
 | `bitacora_notas_abrir` | Abre las notas en el navegador, en línea o en este equipo |
 | `bitacora_notas_conectar` | Conecta el equipo a unas notas en línea, con una llave personal |
 
@@ -254,8 +257,9 @@ solo tuyas. Requiere la [nube](#nube-la-misma-bitácora-en-varias-máquinas) con
 1. **Publica la app**, que queda cerrada para todos: `npm run configurar-web`. Muestra su dirección,
    `https://bitacora-notas.<tu-cuenta>.workers.dev`.
 2. **Crea la credencial en Google** (console.cloud.google.com): configura la pantalla de consentimiento con público *External* y crea un cliente
-   OAuth de tipo *Web application*, con la URI de redirección `https://bitacora-notas.<tu-cuenta>.workers.dev/entrar/google`. Mientras la app de
-   Google esté en modo de prueba, solo entran los usuarios de prueba que agregues ahí.
+   OAuth de tipo *Web application*, con la URI de redirección `https://bitacora-notas.<tu-cuenta>.workers.dev/entrar/google`. Cuando la vayas a
+   compartir, pásala a producción en *Audience → Publish app*: en modo de prueba, Google puede limitar quién entra. Publicarla no abre tus notas; eso lo
+   siguen decidiendo los permisos de Bitácora.
 3. **Guarda el secreto de Google**, que se pide en la terminal: `cd nube && npx wrangler secret put GOOGLE_SECRETO --config wrangler.web.local.toml`
 4. **Ábrela**, desde la raíz del repo: `npm run configurar-web -- --google-id <id> --admin tu@correo.cl`. Ese correo queda como administrador
    general fijo.
@@ -350,7 +354,7 @@ para el proyecto y, por último, `config.json`.
   OpenAI, AWS y Slack, los JWT, `Bearer …`, las credenciales en URLs y los pares como `password=` o `api_key=`. No toca referencias como
   `process.env.TOKEN`.
 - **El filtro tiene límites:** una contraseña suelta en una frase (*"la clave es Perro2024"*) no se detecta. En las notas revisa lo que
-  escribe Claude y lo que se sube desde un equipo, no lo que escribes en la web. Trata la base y la nube como información privada.
+  escribe Claude y lo que se sube desde un equipo, no lo que escribes o subes en la web. Trata la base y la nube como información privada.
 - **Desactivarlo:** por proyecto y solo si lo pides: *"pon este proyecto en la nube sin filtrar secretos"*.
 - **Las memorias en la web** solo las ve el administrador fijo, aunque compartas todos los proyectos de notas.
 - **`BITACORA.md` le llega a Claude en cada sesión.** Si compartes el proyecto, también lo que escriban los demás ahí; Claude lo recibe como información, no como
@@ -393,7 +397,8 @@ Para desinstalar: `/plugin uninstall bitacora@bitacora-context`. Tus datos no se
 | Claude dice que hay notas que no están en línea | Son de la carpeta de ese equipo; pídele que las suba |
 | La carpeta no se sincroniza | Revisa `"notas_nube": true` en la configuración y los avisos de la app |
 | Una nota no se sube | Puede parecer que tiene una clave; el aviso indica cuál es |
-| Google no deja entrar a alguien | Agrégalo en *Personas y permisos* y, si la app de Google está en modo de prueba, también como usuario de prueba |
+| Google no deja entrar a alguien | Agrégalo en *Personas y permisos* y revisa que la app de Google esté en producción (*Audience → Publish app*) |
+| Las tablas `.csv` no aparecen en un equipo | Actualiza el plugin en ese equipo: las versiones anteriores a la 0.11.0 no las reciben |
 | "La llave no es válida o fue anulada" | Crea otra en *perfil → Conectar Claude* |
 | "La nube tiene una versión anterior" u "Operación desconocida" | Vuelve a desplegar: `npm run configurar` y `npm run configurar-web` |
 
@@ -436,7 +441,7 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 |---|---|
 | `.claude-plugin/` | Manifiesto del plugin y del marketplace |
 | `server.js` | Servidor MCP (stdio, JSON-RPC) |
-| `hooks/` | Entrega las memorias al iniciar y guarda los mensajes nuevos |
+| `hooks/` | Entrega el contexto al iniciar y guarda los mensajes nuevos |
 | `config.js` | Configuración |
 | `almacen.js` | Decide por proyecto si se usa la base local o la nube, y aplica el filtro de secretos |
 | `motor.js`, `consulta.js` | Memorias e historial, y sus búsquedas; comunes a SQLite y D1 |
@@ -449,7 +454,7 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 | `notas/claude.js`, `notas/en-linea.js`, `notas/importar.js`, `notas/conectar.js` | Herramientas de notas para Claude |
 | `notas/sincronizar.js`, `notas/notas-d1.js`, `notas/historial-d1.js` | Sincronización, notas e historial en D1 |
 | `notas/comun.js` | Funciones comunes a las notas locales y en línea |
-| `notas/web/` | Interfaz. `vendor.js` (CodeMirror y markdown-it) y `diagramas.js` (Mermaid y DBML) vienen ya empaquetados (licencias en `LICENCIAS.txt`) |
+| `notas/web/` | Interfaz: `tabla.js` y `csv.js` (tablas), `formato.js` (barra de formato), `grafo.js`, `memorias.js`… `vendor.js` (CodeMirror y markdown-it) y `diagramas.js` (Mermaid y DBML) vienen ya empaquetados (licencias en `LICENCIAS.txt`) |
 | `notas/editor/` | Genera esos dos archivos; solo hace falta para actualizarlos (`npm install && npm run build`) |
 | `nube.js`, `nube/worker.js`, `configurar.js` | Cliente, API en la nube y su despliegue |
 | `nube/web.js`, `nube/acceso.js`, `configurar-web.js` | Notas en línea, login con Google y su despliegue |
