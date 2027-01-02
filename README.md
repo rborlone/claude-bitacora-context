@@ -142,7 +142,7 @@ mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
 - **Barra de formato:** al editar, arriba del texto: títulos, negrita, cursiva, listas, tareas, enlaces, tablas, diagramas y modelos de base de datos. Actúa sobre
   lo seleccionado, y volver a apretar un botón quita el formato.
 - **Tablas CSV:** un archivo `.csv` se ve y se edita como una tabla. Ver [Tablas CSV](#tablas-csv).
-- **Etiquetas:** `#tema` en el texto o `tags:` en el frontmatter. El buscador acepta `#tema`.
+- **Etiquetas:** `#tema` en el texto o `tags:` en el frontmatter. Al leer se ven como botones: aprieta una para buscar sus notas. El buscador acepta `#tema`.
 - **Borrar** mueve la nota a `.papelera/`, dentro de la misma carpeta; en línea, queda en *Notas borradas*.
 - **Tema** de día o de noche.
 
@@ -465,6 +465,7 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 
 ## Versiones
 
+- **0.11.1**: letra sin serifa al leer, y etiquetas que se ven como tales y se pueden apretar. Requiere `npm run configurar-web`.
 - **0.11.0**: tablas CSV que se suben, leen y editan en la app y con Claude; barra de formato en el editor. Requiere volver a desplegar los dos Workers y actualizar
   el plugin. Si usas la copia en tu carpeta, los `.csv` que ya estén en ella también se subirán.
 - **0.10.0**: `BITACORA.md`, el contexto de cada proyecto que Claude recibe al abrir una sesión, junto con la lista de sus notas. Requiere

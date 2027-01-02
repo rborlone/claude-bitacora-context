@@ -7,7 +7,6 @@
   --g0: light-dark(#257de0, #338ced); --g1: light-dark(#f47230, #e76624); --g2: light-dark(#00b894, #00a888); --g3: light-dark(#f2a600, #d28e05);
   --g4: light-dark(#ee7fac, #e24d8b); --g5: light-dark(#008a17, #0aac23); --g6: light-dark(#6a4ce2, #9887ef); --g7: light-dark(#ec4647, #eb6263);
   --ui: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --lectura: Charter, "Iowan Old Style", "Source Serif 4", Georgia, serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 :root[data-tema=dia] { color-scheme: light; }
@@ -60,7 +59,9 @@ mark { background: var(--marca); color: inherit; border-radius: 2px; }
 #pie a { color: var(--acento); }
 #pie p { margin: 4px 0 0; color: var(--falta); }
 #etiquetas:empty { display: none; }
-.etiqueta { color: var(--acento); padding: 1px 6px; font-size: 13px; }
+.etiqueta { color: var(--acento); background: var(--tenue); border-radius: 999px; padding: 1px 9px; margin: 2px 2px 2px 0; font-size: 13px; line-height: 1.5; }
+.etiqueta:hover { background: var(--acento); color: var(--hoja); } .etiqueta:hover small { color: inherit; }
+#vista .etiqueta span { font-size: 0; } /* se copia con su #, pero no se ve */
 .etiqueta small { color: var(--suave); margin-left: 3px; }
 
 main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--hoja); }
@@ -206,7 +207,7 @@ body.con-memorias { grid-template-columns: 270px minmax(0, 1fr); } body.con-memo
 .cm-editor .cm-button { background: none; border: 1px solid var(--linea); color: inherit; }
 .cm-editor .cm-searchMatch { background: var(--marca); }
 
-#vista { font: 17px/1.62 var(--lectura); overflow-wrap: anywhere; }
+#vista { font: 16px/1.6 var(--ui); overflow-wrap: anywhere; }
 #vista > div { max-width: 740px; margin: 0 auto; padding: 20px 30px 30vh; }
 #vista h1, #vista h2, #vista h3, #vista h4 { font-family: var(--ui); line-height: 1.25; margin: 1.5em 0 .5em; text-wrap: balance; }
 #vista h1 { font-size: 1.6em; } #vista h2 { font-size: 1.28em; } #vista h3 { font-size: 1.08em; } #vista h4 { font-size: 1em; }

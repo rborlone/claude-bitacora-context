@@ -4,7 +4,7 @@ import { request } from 'node:http';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Indice, conExtension, conSufijo, extraerEnlaces, extraerEtiquetas, nombreArchivo, plano } from './web/enlaces.js';
+import { Indice, partirEtiquetas, conExtension, conSufijo, extraerEnlaces, extraerEtiquetas, nombreArchivo, plano } from './web/enlaces.js';
 import { analizar, decodificar, escribirCsv } from './web/csv.js';
 import { formatear } from './web/formato.js';
 import { dibujar, dibujarDbml } from './web/diagramas.js';
@@ -29,6 +29,8 @@ assert.deepEqual(destinos('`[[no]]` ``a ` [[no]]``\n```js\n[[no]]\n```\n~~~\n[[n
 assert.deepEqual(extraerEtiquetas('---\ntags: [uno, "dos"]\n---\n# Título\n#tres/sub y #123 a#no `#no` #Año #tres/sub'), ['uno', 'dos', 'tres/sub', 'Año']);
 assert.deepEqual(extraerEtiquetas('---\ntitulo: x\ntags:\n  - uno\n  - dos\notro: y\n---\n'), ['uno', 'dos']);
 assert.equal(plano('Recuperación ÑANDÚ'), 'recuperacion nandu');
+assert.deepEqual(partirEtiquetas('#uno y #dos/b, #123 a#no'), [{ etiqueta: 'uno' }, { texto: ' y ' }, { etiqueta: 'dos/b' }, { texto: ', #123 a#no' }]);
+assert.deepEqual(partirEtiquetas('nada'), [{ texto: 'nada' }]);
 
 // --- CSV ---
 const celdas = (t, s) => analizar(t, s).filas.map(f => f.celdas);
