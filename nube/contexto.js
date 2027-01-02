@@ -1,13 +1,16 @@
 // Lo que Claude recibe del proyecto de notas al abrir una sesión: su BITACORA.md y la lista de sus notas. Son operaciones de la API,
 // con el token de quien instaló la nube; las llaves personales no las tienen.
 import { falla } from '../notas/comun.js';
+import { analizar } from '../notas/web/csv.js';
+import { esCsv } from '../notas/web/enlaces.js';
 import { exigirProyecto } from './memorias.js';
 
 export const NOTA_CONTEXTO = 'BITACORA.md';
 const MAX_NOTAS = 40, MAX_TEXTO = 4000;
 
 // La primera línea que dice de qué trata la nota, sin el frontmatter, los títulos ni las marcas de markdown.
-export function resumenNota(texto) {
+export function resumenNota(texto, ruta = '') {
+  if (esCsv(ruta)) return `Tabla: ${analizar(texto).filas[0]?.celdas.join(', ') ?? ''}`.replace(/\s+/g, ' ').slice(0, 110).trim();
   const cuerpo = texto.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\s*(\r?\n|$)/, '').replace(/^\s*(```|~~~)[\s\S]*?(^\s*\1|$(?![\s\S]))/gm, '');
   for (const linea of cuerpo.split(/\r?\n/)) {
     if (/^\s*(#{1,6}\s|[-*_=|:\s]*$|#[^\s#]+(\s+#[^\s#]+)*\s*$|\||!\[)/.test(linea)) continue;
@@ -32,7 +35,7 @@ async function notasContexto(ad, { repo }) {
   ]);
   return {
     proyecto, ruta: propia?.ruta ?? null, texto: propia?.texto.slice(0, MAX_TEXTO) ?? '', recortado: (propia?.texto.length ?? 0) > MAX_TEXTO,
-    notas: notas.map(f => ({ ruta: f.ruta, resumen: resumenNota(f.texto) })), total: n, memorias,
+    notas: notas.map(f => ({ ruta: f.ruta, resumen: resumenNota(f.texto, f.ruta) })), total: n, memorias,
   };
 }
 

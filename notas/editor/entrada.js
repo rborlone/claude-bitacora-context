@@ -4,8 +4,8 @@ import { Decoration, EditorView, MatchDecorator, ViewPlugin, drawSelection, keym
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { autocompletion, completionKeymap } from '@codemirror/autocomplete';
-import { search, searchKeymap } from '@codemirror/search';
+import { autocompletion, completionKeymap, startCompletion } from '@codemirror/autocomplete';
+import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { tags as t } from '@lezer/highlight';
 
 export { default as MarkdownIt } from 'markdown-it';
@@ -16,6 +16,12 @@ const estilo = HighlightStyle.define([
   { tag: t.monospace, class: 'cm-codigo' }, { tag: [t.link, t.url], class: 'cm-enlace' }, { tag: t.quote, class: 'cm-cita' },
   { tag: [t.processingInstruction, t.contentSeparator, t.meta], class: 'cm-marca' },
 ]);
+
+const FRASES = {
+  Find: 'Buscar', Replace: 'Reemplazar por', next: 'Siguiente', previous: 'Anterior', all: 'Elegir todas', 'match case': 'Mayúsculas', regexp: 'Expresión regular',
+  'by word': 'Palabra completa', replace: 'Reemplazar', 'replace all': 'Reemplazar todas', close: 'Cerrar', 'current match': 'coincidencia actual', 'on line': 'en la línea',
+  'replaced match on line $': 'Se reemplazó en la línea $', 'replaced $ matches': 'Se reemplazaron $',
+};
 
 function resaltar(regexp, clase) {
   const d = new MatchDecorator({ regexp, decoration: Decoration.mark({ class: clase }) });
@@ -44,7 +50,7 @@ export function crearEditor(padre, { alCambiar, alSeguir, sugerencias }) {
     };
   };
   const extensiones = [
-    history(), drawSelection(), EditorView.lineWrapping, search({ top: true }), placeholder('Escribe aquí. Usa [[ para enlazar otra nota.'),
+    history(), drawSelection(), EditorView.lineWrapping, search({ top: true }), EditorState.phrases.of(FRASES), placeholder('Escribe aquí. Usa [[ para enlazar otra nota.'),
     markdown({ base: markdownLanguage }), syntaxHighlighting(estilo),
     resaltar(/!?\[\[[^[\]\n]+\]\]/g, 'cm-wiki'),
     resaltar(/(?<=^|\s)#(?=[^\s#]*[^\s#\d])[\p{L}\p{N}_/-]+/gu, 'cm-etiqueta'),
@@ -72,6 +78,14 @@ export function crearEditor(padre, { alCambiar, alSeguir, sugerencias }) {
     cargar: texto => view.setState(estado(texto)), // no dispara alCambiar y parte con el historial de deshacer vacío
     texto: () => view.state.doc.toString(),
     enfocar: () => view.focus(),
+    seleccion: () => { const { from, to } = view.state.selection.main; return { desde: from, hasta: to }; },
+    // Reemplaza un tramo y elige otro, en un solo paso de deshacer.
+    cambiar({ desde, hasta, texto, sel: [anchor, head] }) {
+      view.dispatch({ changes: { from: desde, to: hasta, insert: texto }, selection: { anchor, head }, scrollIntoView: true, userEvent: 'input' });
+      view.focus();
+    },
+    completar: () => startCompletion(view),
+    buscar: () => openSearchPanel(view),
     remedir: () => view.requestMeasure(),
     irALinea(n) {
       const l = view.state.doc.line(Math.min(Math.max(n, 1), view.state.doc.lines));

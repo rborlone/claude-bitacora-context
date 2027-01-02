@@ -1,4 +1,4 @@
-// La carpeta de notas: archivos .md reales en disco, que también se pueden editar con cualquier otro programa.
+// La carpeta de notas: archivos .md y .csv reales en disco, que también se pueden editar con cualquier otro programa.
 // El índice (enlaces, etiquetas) vive en memoria y se pone al día revisando fechas y tamaños en cada operación.
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -8,7 +8,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import {
   conSaltosDe, enProyecto, falla, leerConsulta, lineaDe, ordenar, resultado, tieneEtiquetas, validarNombre, validarProyecto, validarRuta,
 } from './comun.js';
-import { Indice, esNota, extraerEnlaces, extraerEtiquetas, grafoDe, nombreDe, plano, reescribirEnlaces, unir } from './web/enlaces.js';
+import { Indice, conExtension, enlacesDe, esNota, etiquetasDe, grafoDe, nombreDe, plano, reescribirEnlaces, unir } from './web/enlaces.js';
 
 const IGNORAR = new Set(['node_modules']);
 export const PAPELERA = '.papelera';
@@ -45,7 +45,7 @@ export function abrirBoveda(ruta) {
           let n = cache.get(r);
           if (!n || n.mtime !== st.mtimeMs || n.tam !== st.size) {
             const texto = readFileSync(join(raiz, r), 'utf8');
-            n = { mtime: st.mtimeMs, tam: st.size, texto, enlaces: extraerEnlaces(texto), etiquetas: extraerEtiquetas(texto) };
+            n = { mtime: st.mtimeMs, tam: st.size, texto, enlaces: enlacesDe(r, texto), etiquetas: etiquetasDe(r, texto) };
             cache.set(r, n);
           }
           notas.push(r);
@@ -155,7 +155,7 @@ export function abrirBoveda(ruta) {
       const absDesde = absoluta(desde);
       if (!existsSync(absDesde)) falla(404, `No existe: ${desde}`);
       const esCarpeta = lstatSync(absDesde).isDirectory();
-      if (!esCarpeta && esNota(desde) && !esNota(hacia ?? '')) hacia = `${hacia ?? ''}.md`;
+      if (!esCarpeta && esNota(desde)) hacia = conExtension(desde, hacia);
       const absHacia = absoluta(hacia);
       validarNombre(hacia);
       if (hacia === desde) return { ruta: desde, corregidas: 0 };

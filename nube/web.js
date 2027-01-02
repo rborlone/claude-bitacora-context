@@ -9,7 +9,7 @@ import { CABECERAS, ErrorNotas, falla } from '../notas/comun.js';
 import { ESQUEMA } from '../motor.js';
 import { ESQUEMA_NOTAS } from '../notas/notas-d1.js';
 
-const ARCHIVOS = new Set(['/', '/app.js', '/vendor.js', '/enlaces.js', '/diferencias.js', '/grafo.js', '/memorias.js', '/diagramas.js', '/tema.js', '/estilo.css', '/LICENCIAS.txt']);
+const ARCHIVOS = new Set(['/', '/app.js', '/vendor.js', '/enlaces.js', '/formato.js', '/csv.js', '/tabla.js', '/diferencias.js', '/grafo.js', '/memorias.js', '/diagramas.js', '/tema.js', '/estilo.css', '/LICENCIAS.txt']);
 const MAX_CUERPO = 4_000_000;
 const json = (cuerpo, status = 200, extra = {}) => new Response(JSON.stringify(cuerpo), {
   status, headers: { ...CABECERAS, 'content-type': 'application/json; charset=utf-8', ...extra },

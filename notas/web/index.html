@@ -18,6 +18,8 @@
   <div id="crear">
     <button id="nueva-nota" title="Nueva nota">+ Nota</button>
     <button id="nueva-carpeta" title="Nueva carpeta">+ Carpeta</button>
+    <button id="subir" title="Subir archivos .csv o .md">Subir</button>
+    <input id="subir-archivos" type="file" accept=".csv,.md,text/csv,text/markdown" multiple hidden>
     <button id="ver-memorias" title="Lo que Claude guardó en la bitácora" aria-pressed="false" hidden>Memorias</button>
   </div>
   <input id="buscar" type="search" placeholder="Buscar en las notas o #etiqueta" aria-label="Buscar" autocomplete="off">
@@ -61,9 +63,39 @@
     </div>
   </header>
   <div id="aviso" role="alert" hidden></div>
+  <div id="formato" role="group" aria-label="Formato">
+    <select id="formato-titulo" aria-label="Título" title="Título"><option value="">Título</option><option value="titulo1">Título 1</option><option value="titulo2">Título 2</option><option value="titulo3">Título 3</option><option value="titulo4">Título 4</option><option value="titulo0">Texto normal</option></select>
+    <button data-formato="negrita" title="Negrita (⌘B)" aria-label="Negrita"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4h5a3 3 0 0 1 0 6H6zM6 10h6a3 3 0 0 1 0 6H6z" stroke-width="2.2"/></svg></button>
+    <button data-formato="cursiva" title="Cursiva (⌘I)" aria-label="Cursiva"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4h7M5 16h7M12 4 8 16"/></svg></button>
+    <button data-formato="tachado" title="Tachado" aria-label="Tachado"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M14 6.2C13.400 4.700 12 4 10 4 7.700 4 6 5 6 7c0 1.400 1 2.300 3 3M3 10h14M13.500 12c.300.500.500 1 .500 1.500 0 1.700-1.700 2.500-4 2.500s-3.700-.900-4-2.500"/></svg></button>
+    <button data-formato="codigo" title="Código" aria-label="Código"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 6-4 4 4 4M13 6l4 4-4 4"/></svg></button><i></i>
+    <button data-formato="lista" title="Lista" aria-label="Lista"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5h9M8 10h9M8 15h9M3.500 5h.01M3.500 10h.01M3.500 15h.01" stroke-width="1.8"/></svg></button>
+    <button data-formato="numerada" title="Lista numerada" aria-label="Lista numerada"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 5h8M9 10h8M9 15h8M3 4l1.300-.7V8M3 12.600c.400-.800 2.300-.800 2.300.400 0 .900-2.300 1.700-2.300 3h2.500"/></svg></button>
+    <button data-formato="tareas" title="Lista de tareas" aria-label="Lista de tareas"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5h7M10 10h7M10 15h7M2.800 5l1.400 1.400L7 3.600M2.800 13.800l1.400 1.400L7 12.400"/></svg></button>
+    <button data-formato="cita" title="Cita" aria-label="Cita"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4v12M8 6h9M8 10h9M8 14h6"/></svg></button><i></i>
+    <button data-formato="nota" title="Enlazar otra nota" aria-label="Enlazar otra nota"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4H4v12h3M13 4h3v12h-3M8 10h4"/></svg></button>
+    <button data-formato="enlace" title="Enlace web" aria-label="Enlace web"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.500 11.500a3 3 0 0 0 4.300 0l2.700-2.700a3 3 0 0 0-4.300-4.300l-1 1M11.500 8.500a3 3 0 0 0-4.300 0l-2.700 2.700a3 3 0 0 0 4.300 4.300l1-1"/></svg></button>
+    <button data-formato="tabla" title="Tabla" aria-label="Tabla"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.500 4h13v12h-13zM3.500 8h13M3.500 12h13M8 4v12M12.500 4v12"/></svg></button>
+    <button data-formato="diagrama" title="Diagrama" aria-label="Diagrama"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3.500h5v4H3zM12 12.500h5v4h-5zM5.500 7.500v7H12"/></svg></button>
+    <button data-formato="modelo" title="Modelo de base de datos" aria-label="Modelo de base de datos"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.500c0-3 12-3 12 0v9c0 3-12 3-12 0zM4 5.500c0 3 12 3 12 0M4 10c0 3 12 3 12 0"/></svg></button>
+    <button data-formato="separador" title="Línea separadora" aria-label="Línea separadora"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14"/></svg></button><i></i>
+    <button data-formato="buscar" title="Buscar en la nota (⌘F)" aria-label="Buscar en la nota"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.500 3.500a5 5 0 1 1 0 10 5 5 0 0 1 0-10M12.200 12.200 17 17"/></svg></button>
+  </div>
   <div id="zona">
     <div id="editor"></div>
     <article id="vista"></article>
+    <section id="tabla" aria-label="Tabla">
+      <div id="tabla-barra">
+        <input id="tabla-filtro" type="search" placeholder="Filtrar filas" aria-label="Filtrar filas" autocomplete="off">
+        <span id="tabla-cuenta" role="status"></span>
+        <button id="tabla-fila" title="Agregar una fila bajo la elegida">+ Fila</button><button id="tabla-columna" title="Agregar una columna a la derecha de la elegida">+ Columna</button>
+        <button id="tabla-quitar-fila" title="Quitar la fila elegida" aria-label="Quitar fila">− Fila</button><button id="tabla-quitar-columna" title="Quitar la columna elegida" aria-label="Quitar columna">− Columna</button>
+        <button id="tabla-deshacer" title="Deshacer (⌘Z)">Deshacer</button><button id="tabla-descargar" title="Descargar el archivo .csv">Descargar</button>
+      </div>
+      <div id="tabla-marco">
+        <table id="tabla-rejilla" role="grid" tabindex="0" aria-label="Celdas. Enter edita, Escape cancela"><colgroup id="tabla-columnas"></colgroup><thead id="tabla-titulos"></thead><tbody id="tabla-cuerpo"></tbody></table>
+      </div>
+    </section>
     <section id="grafo" aria-label="Grafo de notas" hidden>
       <div id="grafo-barra">
         <label>Etiqueta <select id="grafo-etiqueta"></select></label>
@@ -93,7 +125,7 @@
 
 <aside id="panel" aria-label="Enlaces e índice">
   <div id="cercanas" hidden><h2>Notas conectadas</h2><div><canvas id="cercanas-canvas" role="img" aria-label="Notas conectadas con esta; son las mismas de las listas de enlaces"></canvas></div></div>
-  <h2>Índice</h2><div id="indice"></div>
+  <h2 id="indice-titulo">Índice</h2><div id="indice"></div>
   <h2>La enlazan</h2><div id="entrantes"></div>
   <h2>Enlaza a</h2><div id="salientes"></div>
 </aside>

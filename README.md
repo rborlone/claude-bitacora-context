@@ -121,7 +121,7 @@ npm run notas -- ~/ruta/carpeta   # abre otra carpeta de markdown
 npm run notas -- --cerrar         # cierra la app
 ```
 
-**En tu computador, las notas son archivos `.md` comunes** en `~/Bitacora`, y los puedes editar también con cualquier otro programa. Si una nota cambia en el disco
+**En tu computador, las notas son archivos `.md` y `.csv` comunes** en `~/Bitacora`, y los puedes editar también con cualquier otro programa. Si una nota cambia en el disco
 mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
 
 ### Organizar y escribir
@@ -136,6 +136,9 @@ mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
 - **Diagramas:** un bloque de código `mermaid` se ve como diagrama (flujos, secuencias, estados, Gantt…), y uno `dbml`, como modelo de base de datos, con el
   mismo lenguaje de [dbdiagram.io](https://dbdiagram.io). Haz clic en el diagrama para ampliarlo. También se los puedes pedir a Claude:
   *"dibuja en una nota el modelo de datos de este proyecto"*.
+- **Barra de formato:** al editar, arriba del texto: títulos, negrita, cursiva, listas, tareas, enlaces, tablas, diagramas y modelos de base de datos. Actúa sobre
+  lo seleccionado, y volver a apretar un botón quita el formato.
+- **Tablas CSV:** un archivo `.csv` se ve y se edita como una tabla. Ver [Tablas CSV](#tablas-csv).
 - **Etiquetas:** `#tema` en el texto o `tags:` en el frontmatter. El buscador acepta `#tema`.
 - **Borrar** mueve la nota a `.papelera/`, dentro de la misma carpeta; en línea, queda en *Notas borradas*.
 - **Tema** de día o de noche.
@@ -145,7 +148,24 @@ mientras la editas, la app avisa y no pisa ninguna de las dos versiones.
 | ⌘K | Abre o crea una nota |
 | ⌘E | Cambia entre editar, dividir y leer |
 | ⌘S | Guarda (también se guarda solo) |
+| ⌘B, ⌘I | Negrita y cursiva |
 | ⌘clic | Sigue un enlace en el editor |
+
+### Tablas CSV
+
+Súbelas con *Subir* o arrastrándolas a la lista de la izquierda; para una nueva, crea una nota cuyo nombre termine en `.csv`. Tienen el mismo historial, permisos y
+buscador que las notas, y se enlazan con `[[Ventas.csv]]`.
+
+- **Editar:** doble clic o Enter en una celda; Enter baja, Tab avanza, Escape cancela y ⌘Z deshace. Para varias líneas en una celda, ⌥Enter.
+- **Pegar desde Excel:** elige una celda y pega; se agregan las filas y columnas que falten.
+- **Filtrar** muestra solo las filas que contienen esas palabras, y **Descargar** entrega el archivo listo para Excel.
+- **Con Claude:** *"guarda este CSV en el proyecto Web"*, *"agrega estas filas a Ventas.csv"*, *"¿qué clientes de Ventas.csv son de Ñuñoa?"*. Al importar una carpeta
+  completa, los CSV no se incluyen: hay que pedirlos.
+
+Sirven los separados por coma, punto y coma, tabulación o barra, y los que exporta Excel en español aunque no estén en UTF-8. Al editar una celda, las demás filas
+quedan tal como venían. El máximo es 900 KB. Son tablas de texto: no hay fórmulas.
+
+Un CSV suele traer datos de personas. El filtro de secretos solo detecta claves, así que revisa qué columnas tiene antes de subirlo a un proyecto compartido.
 
 ### BITACORA.md: lo que Claude siempre debe saber
 
@@ -186,7 +206,7 @@ la carpeta `~/Bitacora`; si no, trabaja en la carpeta de este equipo.
 | `bitacora_nota_leer` | Lee una nota completa |
 | `bitacora_nota_escribir` | Crea una nota, le agrega texto (al final o en una sección), reemplaza una parte o la reescribe |
 | `bitacora_nota_organizar` | Crea un proyecto, le asocia el repositorio actual, mueve o renombra una nota o carpeta, o borra una nota |
-| `bitacora_nota_importar` | Copia archivos `.md` o carpetas completas, tal como están y sin pisar notas existentes. No copia imágenes |
+| `bitacora_nota_importar` | Copia archivos `.md`, tablas `.csv` o carpetas completas, tal como están y sin pisar notas existentes. No copia imágenes |
 | `bitacora_notas_abrir` | Abre las notas en el navegador, en línea o en este equipo |
 | `bitacora_notas_conectar` | Conecta el equipo a unas notas en línea, con una llave personal |
 
@@ -386,7 +406,7 @@ flowchart LR
   CC[Claude Code] -- hooks y MCP --> B[Bitácora]
   N[Navegador] --> L[App local de notas]
   B --> DB[(SQLite local)]
-  B --> M[Archivos .md]
+  B --> M[Archivos .md y .csv]
   L --> M
   B -- token o llave --> W[Workers de Cloudflare]
   L -- sincronización --> W
@@ -440,6 +460,8 @@ sqlite3 ~/.bitacora/bitacora.db "SELECT d.id, d.tipo, d.texto FROM memorias_fts 
 
 ## Versiones
 
+- **0.11.0**: tablas CSV que se suben, leen y editan en la app y con Claude; barra de formato en el editor. Requiere volver a desplegar los dos Workers y actualizar
+  el plugin. Si usas la copia en tu carpeta, los `.csv` que ya estén en ella también se subirán.
 - **0.10.0**: `BITACORA.md`, el contexto de cada proyecto que Claude recibe al abrir una sesión, junto con la lista de sus notas. Requiere
   `npm run configurar` y actualizar el plugin.
 - **0.9.0**: cada proyecto de notas muestra las memorias de sus repositorios. Requiere `npm run configurar-web`.

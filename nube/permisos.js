@@ -43,7 +43,7 @@ export function equipoPara(ad, persona) {
   const autor = claude => (claude === true ? `claude:${persona.correo}` : persona.correo);
   return {
     notasRevision: async () => `${await o.notasRevision(ad)}|${huella(persona)}`,
-    notasLista: async () => (await o.notasLista(ad)).filter(n => ve(n.ruta)),
+    notasLista: async a => (await o.notasLista(ad, a)).filter(n => ve(n.ruta)),
     notasLeer: a => o.notasLeer(ad, { ruta: exigir(nfc(a.ruta)) }),
     notasEscribir: a => o.notasEscribir(ad, { ruta: exigir(nfc(a.ruta)), texto: a.texto, base: a.base ?? null }, autor(a.claude)),
     notasBorrar: a => o.notasBorrar(ad, { ruta: exigir(nfc(a.ruta)), base: a.base }, autor(a.claude)),

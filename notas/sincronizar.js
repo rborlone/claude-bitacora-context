@@ -1,7 +1,7 @@
 // Sincroniza la carpeta de notas con la nube comparando tres versiones de cada nota: la del disco, la de la nube y la de
 // la última sincronización (guardada en la base local). Así se sabe qué lado cambió y nunca se pisa un cambio.
 import { hostname } from 'node:os';
-import { carpetaDe, proyectoDe, sinMd } from './web/enlaces.js';
+import { carpetaDe, conSufijo, proyectoDe } from './web/enlaces.js';
 
 const nfc = r => r.normalize('NFC');
 
@@ -21,7 +21,7 @@ export function crearSincronizador({ db, boveda, nube, tieneSecretos = () => fal
     const excluidos = new Set(boveda.proyectosLocales().map(nfc));
     const incluida = ruta => !excluidos.has(proyectoDe(ruta));
     const enDisco = new Map(boveda.versiones().map(n => [nfc(n.ruta), n]));
-    const enNube = new Map((await nube.notasLista()).map(n => [n.ruta, n]));
+    const enNube = new Map((await nube.notasLista({ csv: true })).map(n => [n.ruta, n]));
     const base = new Map(db.prepare('SELECT ruta, version FROM notas_sync WHERE raiz = ?').all(boveda.raiz).map(f => [f.ruta, f.version]));
 
     // Si faltan casi todas las notas, lo más probable es que la carpeta no esté disponible: no se borra nada en la nube.
@@ -78,7 +78,7 @@ export function crearSincronizador({ db, boveda, nube, tieneSecretos = () => fal
       // Cambió en los dos lados: la de la nube queda con el nombre original y la de este equipo, como copia.
       const { texto } = boveda.leerTexto(disco.ruta);
       const hora = new Date().toLocaleString('sv').replace(/[ :]/g, '-');
-      const copia = `${sinMd(disco.ruta)} (conflicto ${equipo.replace(/[^\p{L}\p{N}_-]/gu, '')} ${hora}).md`;
+      const copia = conSufijo(disco.ruta, `(conflicto ${equipo.replace(/[^\p{L}\p{N}_-]/gu, '')} ${hora})`);
       boveda.reemplazar({ ruta: copia, texto, version: null });
       await bajar(ruta, disco);
       r.conflictos.push(copia); // sube en la próxima pasada

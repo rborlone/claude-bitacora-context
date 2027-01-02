@@ -161,7 +161,7 @@ poner('docs/Inicio.md', '# Portada\r\n'); poner('docs/sub/Uso.md', 'ver [inicio]
 poner('docs/node_modules/x.md', 'x'); poner('docs/.oculta.md', 'x'); poner('docs/latin.md', Buffer.from([0xe1, 0x20])); poner('docs/clave.md', 'password=Sup3rS3creta!'); poner('Suelto.MD', 'suelto');
 await organizar({ accion: 'crear_proyecto', ruta: 'Docs' });
 let imp = await usar('bitacora_nota_importar', { desde: ['repo/docs', join(tmp, 'repo/Suelto.MD')], hacia: 'Docs' });
-assert.match(imp, /Importadas \(4\)[\s\S]*a: b\?\.md → a- b-\.md[\s\S]*UTF-8 y no se copiaron \(1\):\n- latin\.md[\s\S]*clave y no se copiaron \(1\):\n- Docs\/clave\.md[\s\S]*no son \.md y no se copiaron: 1/);
+assert.match(imp, /Importadas \(4\)[\s\S]*a: b\?\.md → a- b-\.md[\s\S]*UTF-8 y no se copiaron \(1\):\n- latin\.md[\s\S]*clave y no se copiaron \(1\):\n- Docs\/clave\.md[\s\S]*no son \.md ni \.csv y no se copiaron: 1/);
 assert.equal(await linea('Docs/Inicio.md'), '# Portada\r\n', 'reemplaza el Inicio vacío del proyecto nuevo, tal cual');
 assert.equal((await nube.notasLeer({ ruta: 'Docs/sub/Uso.md' })).texto, 'ver [inicio](../Inicio.md)');
 writeFileSync(join(tmp, 'repo/docs/sub/Uso.md'), 'otra versión');
@@ -225,6 +225,24 @@ assert.equal(await appAbierta(), null);
 assert.ok(!existsSync(join(tmp, 'notas-app.json')));
 assert.match((await correr('--cerrar')).salida, /no estaba abierta/);
 
+// --- tablas CSV ---
+await organizar({ accion: 'crear_proyecto', ruta: 'Tab' });
+const leerT = a => usar('bitacora_nota_leer', { ruta: 'Tab/Ventas', ...a });
+assert.match(await escribir({ ruta: 'Tab/Ventas.csv', accion: 'crear', texto: 'id;país\n1;Chile\n2;Perú' }), /^Tabla creada en línea: Tab\/Ventas\.csv$/);
+assert.match(await leerT(), /2 filas, 2 columnas, separada por punto y coma[\s\S]*id;país[\s\S]*\n1\t1;Chile\n2\t2;Perú$/);
+await escribir({ ruta: 'Tab/Ventas', accion: 'agregar', texto: '3,"Brasil; norte"\n4,Cuba' });
+assert.equal(await linea('Tab/Ventas.csv'), 'id;país\n1;Chile\n2;Perú\n3;"Brasil; norte"\n4;Cuba\n', 'adapta el separador');
+await assert.rejects(escribir({ ruta: 'Tab/Ventas', accion: 'agregar', texto: '5' }), /debe tener 2 columnas/);
+await assert.rejects(escribir({ ruta: 'Tab/Ventas', accion: 'reemplazar', buscar: '4;Cuba', texto: '4;"Cuba' }), /comilla sin cerrar/);
+assert.match(await escribir({ ruta: 'Tab/Ventas', accion: 'reemplazar', buscar: '4;Cuba', texto: '4;Cuba;x' }), /Tabla actualizada[\s\S]*la fila 4 no tiene 2 columnas/);
+assert.match(await leerT({ filtro: 'PERU' }), /Con "PERU": 1[\s\S]*\n2\t2;Perú$/);
+assert.match(await leerT({ desde: 2, limite: 1 }), /\n2\t2;Perú\n… hay más: sigue con desde=3$/);
+mkdirSync(join(tmp, 'datos'));
+writeFileSync(join(tmp, 'datos/Excel.csv'), Buffer.from('Año;Comuna\r\n2026;Ñuñoa\r\n', 'latin1')); writeFileSync(join(tmp, 'datos/a.md'), 'a');
+assert.match(await usar('bitacora_nota_importar', { desde: ['datos'], hacia: 'Tab' }), /Importadas \(1\):\n- Tab\/a\.md\nTablas \.csv que no se copiaron[^\n]*\(1\):\n- .*Excel\.csv/);
+assert.match(await usar('bitacora_nota_importar', { desde: ['datos/Excel.csv'], hacia: 'Tab' }), /Importadas \(1\):\n- Tab\/Excel\.csv/);
+assert.equal(await linea('Tab/Excel.csv'), 'Año;Comuna\r\n2026;Ñuñoa\r\n');
+
 // --- BITACORA.md: el contexto del proyecto al abrir una sesión ---
 const { textoInicio } = await import('../contexto.js');
 const { resumenNota } = await import('../nube/contexto.js');
@@ -232,6 +250,7 @@ assert.equal(resumenNota('---\ntags: x\n---\n# T\n\n#ev #sql\n\n```sql\nSELECT 1
 assert.equal(resumenNota('# Solo título\n\n'), '');
 assert.equal(resumenNota('```\nsin cerrar'), '');
 assert.equal(resumenNota('x'.repeat(300)).length, 110);
+assert.equal(resumenNota('id;país\n1;Chile', 'P/T.csv'), 'Tabla: id, país');
 
 const REPO = 'github.com/yo/red', enRepo = modo => { const h = herramientasNotas({ db: abrir(), config, base: tmp, repo: () => ({ id: REPO, modo }) }); return a => h.find(x => x.name === 'bitacora_nota_organizar').run(a); };
 await organizar({ accion: 'crear_proyecto', ruta: 'RedN' }); await organizar({ accion: 'crear_proyecto', ruta: 'RedN2' });
