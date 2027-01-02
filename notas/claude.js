@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { leerConfig } from '../config.js';
+import { clienteNube } from '../nube.js';
 import { falla } from './comun.js';
 import { conectar } from './conectar.js';
 import { bovedaEnLinea, enLinea } from './en-linea.js';
@@ -40,7 +41,7 @@ export function agregarTexto(actual, texto, seccion) {
   return `${antes}${antes ? (junto ? '\n' : '\n\n') : ''}${nuevo}\n${despues ? `\n${despues}` : ''}`;
 }
 
-export function herramientasNotas({ db, config = leerConfig(), abrirApp = lanzarApp, abrirWeb = abrirEnNavegador, base = process.cwd(), conectarCon = conectar }) {
+export function herramientasNotas({ db, config = leerConfig(), abrirApp = lanzarApp, abrirWeb = abrirEnNavegador, base = process.cwd(), conectarCon = conectar, repo }) {
   let notas, cola = Promise.resolve(), guardados = [];
   const carpeta = () => (notas ??= abrirNotas({ db, config, opcionesNube: { espera: 8000, reintentos: 0 } }));
   const hayCarpeta = () => existsSync(carpetaNotas(config));
@@ -203,13 +204,13 @@ export function herramientasNotas({ db, config = leerConfig(), abrirApp = lanzar
     },
     {
       name: 'bitacora_nota_organizar',
-      description: 'Crea un proyecto, mueve o renombra una nota o carpeta (corrige los enlaces), o borra una nota (queda en la papelera). ' +
+      description: 'Crea un proyecto, asocia a un proyecto el repositorio actual (sus notas y su BITACORA.md se entregan al abrir cada sesión en él), mueve o renombra una nota o carpeta (corrige los enlaces), o borra una nota (queda en la papelera). ' +
         'Borra solo si el usuario lo pide de forma explícita.',
       inputSchema: {
         type: 'object',
         properties: {
-          accion: { type: 'string', enum: ['crear_proyecto', 'mover', 'borrar'] },
-          ruta: { type: 'string', description: 'El nombre del proyecto nuevo, o la ruta de la nota o carpeta.' },
+          accion: { type: 'string', enum: ['crear_proyecto', 'asociar', 'mover', 'borrar'] },
+          ruta: { type: 'string', description: 'El nombre del proyecto, o la ruta de la nota o carpeta.' },
           hacia: { type: 'string', description: 'Solo "mover": la ruta nueva completa, con el nombre.' },
         },
         required: ['accion', 'ruta'],
@@ -219,6 +220,14 @@ export function herramientasNotas({ db, config = leerConfig(), abrirApp = lanzar
         if (accion === 'crear_proyecto') {
           exigirSubible(ctx, limpia);
           return `Proyecto creado${ctx.remoto ? ' en línea' : ''}, con la nota ${(await ctx.boveda.crearProyecto({ nombre: limpia })).ruta}`;
+        }
+        if (accion === 'asociar') {
+          const { id, modo } = repo?.() ?? {};
+          if (!ctx.remoto || !config.url || !config.token) falla(400, 'Asociar repositorios requiere tener las notas en línea y la nube configurada en este equipo');
+          if (!id || modo !== 'nube') falla(400, 'Este repositorio está en modo local, así que no se asocia a las notas en línea');
+          await exigirProyecto(ctx, `${limpia}/x`);
+          const { antes } = await clienteNube(config).notasAsociar({ repo: id, proyecto: limpia });
+          return `${id} quedó asociado al proyecto de notas "${limpia}"${antes ? ` (antes estaba en "${antes}")` : ''}. Rige desde la próxima sesión.`;
         }
         const esCarpeta = (await ctx.arbol()).carpetas.includes(limpia);
         // Renombrar un proyecto desde un equipo le quitaría los permisos en línea, y borrar carpetas completas es mucho para un descuido.
@@ -231,7 +240,7 @@ export function herramientasNotas({ db, config = leerConfig(), abrirApp = lanzar
           const r = await ctx.boveda.mover({ desde: esCarpeta ? limpia : await resolver(ctx, limpia), hacia: destino });
           return `Quedó en ${r.ruta}.${r.corregidas ? ` Se corrigieron enlaces en ${r.corregidas} notas.` : ''}`;
         }
-        if (accion !== 'borrar') falla(400, 'La acción debe ser crear_proyecto, mover o borrar');
+        if (accion !== 'borrar') falla(400, 'La acción debe ser crear_proyecto, asociar, mover o borrar');
         if (esCarpeta) falla(400, 'Solo se borran notas, una por una. Las carpetas se borran desde la app');
         const real = await resolver(ctx, limpia);
         return `Se borró ${real}. ${(await ctx.boveda.borrar({ ruta: real })).mensaje}`;

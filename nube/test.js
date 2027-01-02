@@ -470,6 +470,10 @@ assert.deepEqual([await deNotas('RN'), await deNotas('Ap'), await deNotas('Nada'
 assert.deepEqual((await jefa.api('GET', '/api/memorias')).proyectos, [{ id: 'github.com/yo/app', n: 1, notas: 'Ap' }, { id: 'sin/memorias', n: 0, notas: 'Ap' }, { id: '~/Proyectos/RN', n: 1, notas: 'RN' }]);
 await estados(jefa, [[200, 'POST', '/api/mover', { desde: 'RN', hacia: 'RedN' }], [200, 'POST', '/api/borrar', { ruta: 'Ap' }], [200, 'POST', '/api/proyecto', { nombre: 'Ap' }]]);
 assert.deepEqual([await deNotas('RedN'), await deNotas('RN'), await deNotas('Ap')], [['~/Proyectos/RN'], [], []]);
+// Asociar desde Claude y desde la web es la misma relación. El contexto lleva las memorias de todos los repositorios del proyecto.
+await nube.notasAsociar({ repo: 'github.com/yo/app', proyecto: 'RedN' });
+assert.equal((await deNotas('RedN')).length, 2);
+assert.equal((await nube.notasContexto({ repo: '~/Proyectos/RN' })).memorias, 2);
 const mem = lm.memorias[1], cambio = { id: mem.id, texto: 'La tabla une evaluadores', tipo: 'nota', tags: 'x', previo: mem.texto };
 await jefa.api('POST', '/api/permiso', { correo: 'eva@x.cl', proyecto: 'H', rol: 'editor' });
 await jefa.api('POST', '/api/general', { correo: 'ana@x.cl', general: true });

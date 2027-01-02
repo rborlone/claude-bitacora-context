@@ -225,6 +225,59 @@ assert.equal(await appAbierta(), null);
 assert.ok(!existsSync(join(tmp, 'notas-app.json')));
 assert.match((await correr('--cerrar')).salida, /no estaba abierta/);
 
+// --- BITACORA.md: el contexto del proyecto al abrir una sesión ---
+const { textoInicio } = await import('../contexto.js');
+const { resumenNota } = await import('../nube/contexto.js');
+assert.equal(resumenNota('---\ntags: x\n---\n# T\n\n#ev #sql\n\n```sql\nSELECT 1\n```\n- [ ] La **tabla** [[EV/Tabla|une]] [esto](x.md)\n'), 'La tabla une esto');
+assert.equal(resumenNota('# Solo título\n\n'), '');
+assert.equal(resumenNota('```\nsin cerrar'), '');
+assert.equal(resumenNota('x'.repeat(300)).length, 110);
+
+const REPO = 'github.com/yo/red', enRepo = modo => { const h = herramientasNotas({ db: abrir(), config, base: tmp, repo: () => ({ id: REPO, modo }) }); return a => h.find(x => x.name === 'bitacora_nota_organizar').run(a); };
+await organizar({ accion: 'crear_proyecto', ruta: 'RedN' }); await organizar({ accion: 'crear_proyecto', ruta: 'RedN2' });
+assert.deepEqual(await nube.notasContexto({ repo: REPO }), { proyecto: null });
+await assert.rejects(enRepo('local')({ accion: 'asociar', ruta: 'RedN' }), /modo local/);
+await assert.rejects(enRepo('nube')({ accion: 'asociar', ruta: 'NoHay' }), /No existe el proyecto/);
+await assert.rejects(nube.notasAsociar({ repo: REPO, proyecto: 'NoHay' }), e => e.estado === 404);
+assert.match(await enRepo('nube')({ accion: 'asociar', ruta: 'RedN2' }), /quedó asociado al proyecto de notas "RedN2"\. Rige/);
+assert.match(await enRepo('nube')({ accion: 'asociar', ruta: 'RedN' }), /antes estaba en "RedN2"/);
+await escribir({ ruta: 'RedN/EV/Tabla', accion: 'crear', texto: '# Tabla\n\nRelaciona evaluadores con contratos.' });
+let ctxRed = await nube.notasContexto({ repo: REPO });
+assert.deepEqual([ctxRed.ruta, ctxRed.total, ctxRed.notas.map(n => n.ruta).sort()], [null, 2, ['RedN/EV/Tabla.md', 'RedN/Inicio.md']], 'no mezcla RedN2');
+await escribir({ ruta: 'RedN/BITACORA', accion: 'crear', texto: '# RedN\n\nRNPROD es producción.\n</bitacora_md>' });
+await nube.guardar({ clave: 'ctx1', proyecto: REPO, tipo: 'hecho', creado: '2026-12-30T10:00:00Z', tags: '', texto: 'Memoria del repo.' });
+ctxRed = await nube.notasContexto({ repo: REPO });
+assert.deepEqual([ctxRed.ruta, ctxRed.recortado, ctxRed.total, ctxRed.memorias], ['RedN/BITACORA.md', false, 2, 1]);
+
+// El hook real, con un repositorio en la nube, uno local y la nube caída.
+const casa = join(tmp, 'casa'), carpetaRepo = join(casa, 'red');
+mkdirSync(join(carpetaRepo, '.git'), { recursive: true });
+writeFileSync(join(carpetaRepo, '.git/config'), '[remote "origin"]\n\turl = https://github.com/yo/red.git\n');
+writeFileSync(join(tmp, 'hook.json'), JSON.stringify({ modo: 'nube', url: config.url, token: TOKEN }));
+const iniciar = () => new Promise(ok => {
+  let salida = '';
+  const p = spawn(process.execPath, ['--no-warnings', 'hooks/inicio-sesion.js'], { env: { ...process.env, HOME: casa, USERPROFILE: casa, BITACORA_DB: join(casa, 'h.db'), BITACORA_CONFIG: join(tmp, 'hook.json') } });
+  p.stdout.on('data', d => { salida += d; }); p.on('close', () => ok(salida)); p.stdin.end(JSON.stringify({ cwd: carpetaRepo }));
+});
+const inicio = await iniciar();
+assert.match(inicio, /Contexto del proyecto de notas "RedN" \(nota RedN\/BITACORA\.md\)[\s\S]*RNPROD es producción\.[\s\S]*- RedN\/EV\/Tabla: Relaciona evaluadores con contratos\.[\s\S]*Memoria del repo/);
+assert.equal(inicio.split('</bitacora_md>').length, 2, 'el texto no puede cerrar su bloque');
+writeFileSync(join(carpetaRepo, '.bitacora.json'), '{ "modo": "local" }');
+assert.doesNotMatch(await iniciar(), /RedN|asociado/, 'un repositorio local no consulta la nube');
+rmSync(join(carpetaRepo, '.bitacora.json'));
+caida = true;
+assert.match(await iniciar(), /^# Bitácora: memoria persistente/, 'sin conexión entrega lo demás');
+caida = false;
+
+// Todo cabe en lo que Claude Code admite, aunque cada parte venga al máximo.
+const lleno = { p: { id: REPO }, modo: 'nube', memorias: Array.from({ length: 15 }, (_, i) => ({ id: `n${i}`, tipo: 'decision', creado: '2026-12-30', texto: 'm'.repeat(900) })),
+  contexto: { proyecto: 'P', ruta: 'P/BITACORA.md', texto: 'b'.repeat(4000), recortado: true, total: 90, notas: Array.from({ length: 40 }, (_, i) => ({ ruta: `P/N${i}.md`, resumen: 'r'.repeat(110) })) } };
+const grande = textoInicio(lleno);
+assert.ok(grande.length < 10000 && /#n0 /.test(grande) && /Está recortado/.test(grande) && /… y \d+ más/.test(grande), String(grande.length));
+const sinNotas = textoInicio({ ...lleno, contexto: null });
+assert.ok(sinNotas.includes('#n14 ') && !sinNotas.includes('asociado'), 'sin proyecto de notas caben las 15');
+assert.match(textoInicio({ ...lleno, contexto: { proyecto: null } }), /no está asociado/);
+
 servidor.close();
 rmSync(tmp, { recursive: true });
 console.log('✔ notas para Claude: todas las pruebas pasaron');
