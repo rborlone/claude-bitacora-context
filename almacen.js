@@ -70,7 +70,8 @@ export function abrirAlmacen({ db = abrir(), config = leerConfig(), nube, rutaRe
         return { memorias: [], mensajes: [] };
       }
     }));
-    const juntar = clave => partes.flatMap(x => x[clave]).sort((a, b) => a.rango - b.rango).slice(0, limite);
+    const alFinal = x => x.estado === 'archivada';
+    const juntar = clave => partes.flatMap(x => x[clave]).sort((a, b) => alFinal(a) - alFinal(b) || a.rango - b.rango).slice(0, limite);
     return {
       memorias: juntar('memorias'),
       mensajes: juntar('mensajes'),
@@ -79,14 +80,14 @@ export function abrirAlmacen({ db = abrir(), config = leerConfig(), nube, rutaRe
     };
   }
 
-  async function recientes({ p, limite = 15 }) {
+  async function recientes({ p, limite = 15, archivadas = false }) {
     const nombres = p ? [destino(p)] : nube ? ['local', 'nube'] : ['local'];
     const avisos = [];
     const partes = await Promise.all(nombres.map(async n => {
-      try { return conPrefijo(n, await tienda(n).recientes({ proyecto: p?.id, limite })); }
+      try { return conPrefijo(n, await tienda(n).recientes({ proyecto: p?.id, limite, archivadas })); }
       catch (e) { avisos.push(e.message); return []; }
     }));
-    return { memorias: partes.flat().sort((a, b) => b.creado.localeCompare(a.creado)).slice(0, limite), avisos };
+    return { memorias: partes.flat().sort((a, b) => (b.estado === 'fijada') - (a.estado === 'fijada') || b.creado.localeCompare(a.creado)).slice(0, limite), avisos };
   }
 
   async function guardar({ texto, tipo = 'nota', tags = '', p }) {
@@ -98,6 +99,12 @@ export function abrirAlmacen({ db = abrir(), config = leerConfig(), nube, rutaRe
       tags: filtrar ? filtrarSecretos(tags) : tags, texto: limpio,
     });
     return { id: n === 'nube' ? `n${id}` : id, destino: n, filtrado: limpio !== texto };
+  }
+
+  // estado: 'fijada', 'archivada' o null. Devuelve 'ok', 'no existe' o 'lleno'.
+  async function marcar(id, estado) {
+    const s = String(id).replace(/^#/, '');
+    return s.startsWith('n') ? nube ? nube.marcarMemoria({ id: s.slice(1), estado }) : 'no existe' : local.marcarMemoria({ id: s, estado });
   }
 
   async function olvidar(id) {
@@ -236,6 +243,6 @@ export function abrirAlmacen({ db = abrir(), config = leerConfig(), nube, rutaRe
 
   return {
     db, config, nube, registro, ajustes, destino,
-    buscar, recientes, guardar, olvidar, agregarMensajes, cambiarModo, refrescarRegistro, migrarPendientes, normalizarIdentidades,
+    buscar, recientes, guardar, marcar, olvidar, agregarMensajes, cambiarModo, refrescarRegistro, migrarPendientes, normalizarIdentidades,
   };
 }

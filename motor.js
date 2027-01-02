@@ -38,6 +38,12 @@ export const ESQUEMA = [
     INSERT INTO mensajes_fts (mensajes_fts, rowid, texto) VALUES ('delete', old.id, old.texto);
     INSERT INTO mensajes_fts (rowid, texto) VALUES (new.id, new.texto); END`,
 
+  // Las memorias fijadas (se entregan siempre al abrir una sesión) y las archivadas (solo aparecen al buscarlas). Va en una tabla
+  // aparte, por la clave, para no cambiar la de memorias; sin fila, la memoria es normal.
+  `CREATE TABLE IF NOT EXISTS memorias_estado (clave TEXT PRIMARY KEY, estado TEXT NOT NULL)`,
+  `CREATE TRIGGER IF NOT EXISTS memorias_ad_estado AFTER DELETE ON memorias_datos BEGIN
+    DELETE FROM memorias_estado WHERE clave = old.clave; END`,
+
   // Proyectos que viven en la nube (solo se usa en D1; la base local la tiene vacía).
   `CREATE TABLE IF NOT EXISTS proyectos (
     id TEXT PRIMARY KEY, filtrar_secretos INTEGER NOT NULL DEFAULT 1, actualizado TEXT NOT NULL)`,
@@ -47,6 +53,10 @@ const COLUMNAS = {
   memorias: ['clave', 'proyecto', 'tipo', 'creado', 'tags', 'texto'],
   mensajes: ['clave', 'proyecto', 'sesion', 'rol', 'ts', 'texto'],
 };
+export const ESTADOS = ['fijada', 'archivada'];
+// Con más fijadas no quedaría lugar para las recientes, que son 15 en total.
+export const MAX_FIJADAS = 10;
+
 // D1 admite hasta 100 parámetros por sentencia: 16 filas × 6 columnas.
 const FILAS_POR_SENTENCIA = 16;
 
@@ -59,6 +69,12 @@ function sentenciasInsertar(tabla, filas) {
       sql: `INSERT INTO ${tabla}_datos (${cols.join(', ')}) VALUES ${trozo.map(() => `(${cols.map(() => '?').join(', ')})`).join(', ')}
             ON CONFLICT (clave) DO NOTHING RETURNING id`,
       args: trozo.flatMap(f => cols.map(c => f[c] ?? '')),
+    });
+    // Al mover memorias entre local y nube, conservan su estado.
+    const conEstado = tabla === 'memorias' ? trozo.filter(f => ESTADOS.includes(f.estado)) : [];
+    if (conEstado.length) sentencias.push({
+      sql: `INSERT INTO memorias_estado (clave, estado) VALUES ${conEstado.map(() => '(?, ?)').join(', ')} ON CONFLICT (clave) DO NOTHING`,
+      args: conEstado.flatMap(f => [f.clave, f.estado]),
     });
   }
   return sentencias;
@@ -87,9 +103,9 @@ export async function buscar(ad, { consulta, proyecto, limite = 10, incluirHisto
   const filtro = proyecto != null ? 'AND d.proyecto = ?' : '';
   const args = proyecto != null ? [q, proyecto, limite] : [q, limite];
   const memorias = await ad.todos(`
-    SELECT d.id, d.tipo, d.proyecto, d.creado, d.tags, d.texto, bm25(memorias_fts) AS rango
-    FROM memorias_fts JOIN memorias_datos d ON d.id = memorias_fts.rowid
-    WHERE memorias_fts MATCH ? ${filtro} ORDER BY rango LIMIT ?`, args);
+    SELECT d.id, d.tipo, d.proyecto, d.creado, d.tags, d.texto, e.estado, bm25(memorias_fts) AS rango
+    FROM memorias_fts JOIN memorias_datos d ON d.id = memorias_fts.rowid LEFT JOIN memorias_estado e ON e.clave = d.clave
+    WHERE memorias_fts MATCH ? ${filtro} ORDER BY e.estado IS 'archivada', rango LIMIT ?`, args);
   const mensajes = incluirHistorial ? await ad.todos(`
     SELECT d.id, d.rol, d.sesion, d.proyecto, d.ts, bm25(mensajes_fts) AS rango,
            snippet(mensajes_fts, 0, '«', '»', ' … ', 40) AS fragmento
@@ -98,10 +114,29 @@ export async function buscar(ad, { consulta, proyecto, limite = 10, incluirHisto
   return { memorias, mensajes };
 }
 
-export async function recientes(ad, { proyecto, limite = 15 }) {
-  const filtro = proyecto != null ? 'WHERE proyecto = ?' : '';
-  return ad.todos(`SELECT id, tipo, proyecto, creado, tags, texto FROM memorias_datos ${filtro} ORDER BY creado DESC LIMIT ?`,
-    proyecto != null ? [proyecto, limite] : [limite]);
+// Primero las fijadas y después las más nuevas, sin las archivadas. Con `archivadas`, solo esas.
+export async function recientes(ad, { proyecto, limite = 15, archivadas = false }) {
+  const filtro = proyecto != null ? 'AND d.proyecto = ?' : '';
+  return ad.todos(`SELECT d.id, d.tipo, d.proyecto, d.creado, d.tags, d.texto, e.estado
+    FROM memorias_datos d LEFT JOIN memorias_estado e ON e.clave = d.clave
+    WHERE e.estado IS ${archivadas ? '' : 'NOT'} 'archivada' ${filtro} ORDER BY e.estado IS 'fijada' DESC, d.creado DESC LIMIT ?`,
+  proyecto != null ? [proyecto, limite] : [limite]);
+}
+
+// estado: 'fijada', 'archivada' o null (normal). Devuelve 'ok', 'no existe' o 'lleno' (el repositorio ya tiene el máximo de fijadas).
+export async function marcarMemoria(ad, { id, estado = null }) {
+  if (estado !== null && !ESTADOS.includes(estado)) throw new Error(`Estado desconocido: ${estado}`);
+  const [m] = await ad.todos('SELECT clave, proyecto FROM memorias_datos WHERE id = ?', [Number(id)]);
+  if (!m) return 'no existe';
+  if (estado === 'fijada') {
+    const [{ n }] = await ad.todos(`SELECT COUNT(*) AS n FROM memorias_estado e JOIN memorias_datos d ON d.clave = e.clave
+      WHERE e.estado = 'fijada' AND d.proyecto = ? AND d.clave <> ?`, [m.proyecto, m.clave]);
+    if (n >= MAX_FIJADAS) return 'lleno';
+  }
+  await ad.lote([estado
+    ? { sql: 'INSERT INTO memorias_estado (clave, estado) VALUES (?, ?) ON CONFLICT (clave) DO UPDATE SET estado = excluded.estado', args: [m.clave, estado] }
+    : { sql: 'DELETE FROM memorias_estado WHERE clave = ?', args: [m.clave] }]);
+  return 'ok';
 }
 
 export async function olvidar(ad, { id }) {
@@ -111,7 +146,8 @@ export async function olvidar(ad, { id }) {
 // Filas de un proyecto en orden de id, por páginas (para moverlas entre local y nube).
 export async function exportar(ad, { tabla, proyecto, despues = 0, limite = 500 }) {
   if (!COLUMNAS[tabla]) throw new Error(`Tabla desconocida: ${tabla}`);
-  return ad.todos(`SELECT id, ${COLUMNAS[tabla].join(', ')} FROM ${tabla}_datos WHERE proyecto = ? AND id > ? ORDER BY id LIMIT ?`,
+  const estado = tabla === 'memorias' ? ', (SELECT e.estado FROM memorias_estado e WHERE e.clave = memorias_datos.clave) AS estado' : '';
+  return ad.todos(`SELECT id, ${COLUMNAS[tabla].join(', ')}${estado} FROM ${tabla}_datos WHERE proyecto = ? AND id > ? ORDER BY id LIMIT ?`,
     [proyecto, despues, limite]);
 }
 
@@ -156,7 +192,7 @@ export async function renombrarProyecto(ad, { desde, hacia }) {
 
 // Operaciones que expone la nube; la base local ofrece las mismas con `operaciones(ad)`.
 export const OPERACIONES = {
-  insertar, guardar, buscar, recientes, olvidar, exportar, borrarProyecto, proyectosConDatos,
+  insertar, guardar, buscar, recientes, marcarMemoria, olvidar, exportar, borrarProyecto, proyectosConDatos,
   listarProyectos, marcarProyecto, desmarcarProyecto, renombrarProyecto,
 };
 

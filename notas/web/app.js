@@ -4,7 +4,7 @@ import { decodificar } from './csv.js';
 import { comparar, resumir } from './diferencias.js';
 import { formatear } from './formato.js';
 import { crearGrafo } from './grafo.js';
-import { crearMemorias, resumen } from './memorias.js';
+import { crearMemorias, nombresCortos, resumen, tituloDe } from './memorias.js';
 import { crearTabla } from './tabla.js';
 import {
   Indice, carpetaDe, conExtension, conSufijo, enlacesDe, enmascararCodigo, esCsv, esNota, nombreArchivo, nombreDe, plano, proyectoDe, separarFrontmatter, sinMd, unir, partirEtiquetas } from './enlaces.js';
@@ -497,8 +497,8 @@ function abrirInicio() {
 }
 
 // --- grafo ---
-let conexiones = null; // { enlaces, faltan }, mientras el grafo está a la vista
-const abrirNodo = n => abrir(n.falta ? n.origen : n.id); // de una nota por crear se abre la que la menciona, donde está el enlace
+let conexiones = null; // { enlaces, faltan, memorias }, mientras el grafo está a la vista
+const abrirNodo = n => n.memoria ? mostrarMemorias(`#n${n.memoria}`) : n.repo !== undefined ? mostrarMemorias('', n.repo) : abrir(n.falta ? n.origen : n.id); // de una nota por crear se abre la que la menciona, donde está el enlace
 const grafo = crearGrafo($('grafo-canvas'), { alElegir: abrirNodo });
 const cercanas = crearGrafo($('cercanas-canvas'), { alElegir: abrirNodo, compacto: true });
 const COLORES = 8;
@@ -512,11 +512,34 @@ const nodoFalta = (origen, destino) => ({
 });
 
 const cargarGrafo = intentar(async () => {
-  const r = await api('GET', '/api/grafo');
+  const [r, m] = await Promise.all([api('GET', '/api/grafo'), arbol.yo?.memorias && $('grafo-memorias').checked ? api('GET', '/api/memorias-grafo') : { memorias: [] }]);
   if (!conexiones) return;
-  conexiones = r;
+  conexiones = { ...r, memorias: m.memorias, hayMas: m.hayMas };
   pintarGrafo();
 });
+// Las memorias cuelgan de su repositorio, y este, de la nota principal de su proyecto. También se unen a las notas que mencionan.
+// Con un filtro de etiqueta quedan solo las que mencionan alguna de las notas a la vista.
+function memoriasDelGrafo(propias, conEtiqueta) {
+  const nodos = new Map(), enlaces = [], lista = $('grafo-memorias').checked ? conexiones.memorias : [];
+  const cortos = nombresCortos([...new Set(lista.map(m => m.proyecto))]);
+  for (const m of lista) {
+    const notas = [...new Set(m.enlaces.map(d => indice.resolverWiki(d, '')).filter(r => propias.has(r)))];
+    const deAqui = !conEtiqueta && m.notas && (!proyecto || m.notas === proyecto);
+    if (!deAqui && !notas.length) continue;
+    const color = m.notas ? colorDe(m.notas) : '--suave', id = `#n${m.id}`, titulo = tituloDe(m.texto);
+    nodos.set(id, { id, memoria: m.id, forma: 'rombo', fijada: m.estado === 'fijada', radio: m.estado === 'fijada' ? 9 : 6, grupo: color, color, texto: titulo, titulo: `Memoria ${id}${m.estado ? ` (${m.estado})` : ''}, ${m.creado.slice(0, 10)}: ${resumen(m.texto, 160)}` });
+    for (const r of notas) enlaces.push({ desde: id, hacia: r });
+    if (!deAqui) continue;
+    const repo = `repo:${m.proyecto}`;
+    if (!nodos.has(repo)) {
+      nodos.set(repo, { id: repo, repo: m.proyecto, forma: 'cuadro', radio: 8, grupo: color, color, texto: cortos.get(m.proyecto), titulo: `Repositorio ${m.proyecto}` });
+      const principal = ['BITACORA.md', 'Inicio.md'].map(n => [...propias].find(r => plano(r) === plano(`${m.notas}/${n}`))).find(Boolean);
+      if (principal) enlaces.push({ desde: repo, hacia: principal });
+    }
+    enlaces.push({ desde: id, hacia: repo });
+  }
+  return { nodos: [...nodos.values()], enlaces };
+}
 function pintarGrafo() {
   const etiquetas = new Map();
   for (const n of arbol.notas) if (enProyecto(n.ruta)) for (const e of n.etiquetas) if (!etiquetas.has(plano(e))) etiquetas.set(plano(e), e);
@@ -535,25 +558,28 @@ function pintarGrafo() {
     if (!porCrear.has(n.id)) porCrear.set(n.id, n);
     enlaces.push({ desde: f.desde, hacia: n.id });
   }
+  const deMemorias = memoriasDelGrafo(propias, !!etiqueta), cuantas = deMemorias.nodos.filter(n => n.memoria).length;
+  enlaces.push(...deMemorias.enlaces);
   const unidas = new Set(enlaces.flatMap(e => [e.desde, e.hacia]));
   const visibles = [...propias].filter(r => $('grafo-sueltas').checked || unidas.has(r));
   // Si dos notas se llaman igual (cada proyecto tiene su Inicio), se agrega de dónde es cada una.
   const iguales = new Map();
   for (const r of visibles) { const k = plano(nombreDe(r)); iguales.set(k, (iguales.get(k) ?? 0) + 1); }
   const conOrigen = r => { const n = nodoDe(r), c = carpetaDe(r); return iguales.get(plano(nombreDe(r))) > 1 && c ? { ...n, texto: `${n.texto} (${nombreDe(c)})` } : n; };
-  grafo.poner([...visibles.map(conOrigen), ...porCrear.values()], enlaces);
+  grafo.poner([...visibles.map(conOrigen), ...porCrear.values(), ...deMemorias.nodos], enlaces);
 
   const contar = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
-  const cuenta = `${contar(visibles.length, 'nota', 'notas')}, ${contar(enlaces.length, 'enlace', 'enlaces')}`;
+  const cuenta = `${contar(visibles.length, 'nota', 'notas')}, ${cuantas ? `${contar(cuantas, 'memoria', 'memorias')}${conexiones.hayMas ? ' (las más recientes)' : ''}, ` : ''}${contar(enlaces.length, 'enlace', 'enlaces')}`;
   $('grafo-cuenta').textContent = cuenta;
   $('grafo-canvas').setAttribute('aria-label', `Grafo de notas: ${cuenta}. Las mismas notas están en la lista lateral.`);
-  $('grafo-vacio').hidden = visibles.length > 0;
+  $('grafo-vacio').hidden = visibles.length + cuantas > 0;
   $('grafo-vacio').textContent = propias.size ? 'Ninguna de estas notas tiene enlaces. Escribe [[ en una nota para enlazar otra.' : 'No hay notas para mostrar.';
   // La leyenda, y al pasar por un proyecto se destacan sus notas: así no todo depende de distinguir el color.
   const presentes = proyecto ? [] : [...new Set(visibles.map(r => colorDe(proyectoDe(r))))];
   const nombres = c => (c === '--suave' ? (proyectos().length > COLORES ? 'Otros proyectos y notas sueltas' : 'Notas sueltas') : proyectos()[+c.slice(3)]);
   grafo.destacar(null);
-  $('grafo-leyenda').replaceChildren(...(presentes.length > 1 ? presentes.sort((a, b) => (a === '--suave') - (b === '--suave') || a.localeCompare(b)).map(c => {
+  const figuras = cuantas ? [['circulo', 'Nota'], ['cuadro', 'Repositorio'], ['rombo', 'Memoria']].map(([f, t]) => el('span', {}, el('i', { className: f }), t)) : [];
+  $('grafo-leyenda').replaceChildren(...figuras, ...(presentes.length > 1 ? presentes.sort((a, b) => (a === '--suave') - (b === '--suave') || a.localeCompare(b)).map(c => {
     const punto = el('i'); punto.style.background = `var(${c})`;
     const quitar = () => grafo.destacar(null), poner = () => grafo.destacar(c);
     return c === '--suave' ? el('span', { onmouseenter: poner, onmouseleave: quitar }, punto, nombres(c))
@@ -563,7 +589,8 @@ function pintarGrafo() {
 async function mostrarGrafo() {
   if (!await guardarTodo()) return; // para que incluya los enlaces recién escritos
   ocultarMemorias();
-  conexiones = { enlaces: [], faltan: [] };
+  conexiones = { enlaces: [], faltan: [], memorias: [] };
+  $('grafo-memorias-opcion').hidden = !arbol.yo?.memorias;
   document.body.classList.add('con-grafo');
   $('grafo').hidden = false;
   $('ver-grafo').setAttribute('aria-pressed', 'true');
@@ -588,6 +615,8 @@ for (const id of ['grafo-sueltas', 'grafo-faltan']) {
   $(id).checked = memoria.leer(id, true);
   $(id).addEventListener('change', () => { memoria.guardar(id, $(id).checked); pintarGrafo(); });
 }
+$('grafo-memorias').checked = memoria.leer('grafo-memorias', true);
+$('grafo-memorias').addEventListener('change', () => { memoria.guardar('grafo-memorias', $('grafo-memorias').checked); cargarGrafo(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && conexiones && !document.querySelector('dialog[open], :popover-open')) cerrarGrafo(); });
 
 // --- memorias de la bitácora (solo en línea) ---
@@ -613,10 +642,10 @@ const memorias = crearMemorias({
   }),
 });
 function ocultarMemorias() { if (memorias.ocultar()) editor.remedir(); }
-const mostrarMemorias = intentar(async consulta => {
+const mostrarMemorias = intentar(async (consulta, repo) => {
   if (!await guardarTodo()) return;
   ocultarGrafo();
-  await memorias.mostrar(consulta);
+  await memorias.mostrar(consulta, repo);
 });
 const cerrarMemorias = () => { ocultarMemorias(); abrirInicio(); };
 $('ver-memorias').onclick = () => (memorias.visible() ? cerrarMemorias() : mostrarMemorias());
@@ -854,15 +883,15 @@ const buscar = intentar(async () => {
   if (!consulta) return;
   const [r, m] = await Promise.all([
     api('GET', `/api/buscar?q=${q(consulta)}${proyecto && !enTodos ? `&proyecto=${q(proyecto)}` : ''}`),
-    arbol.yo?.memorias && !consulta.includes('#') ? api('GET', `/api/memorias?limite=10&q=${q(consulta)}${proyecto && !enTodos ? `&notas=${q(proyecto)}` : ''}`) : { memorias: [] },
+    arbol.yo?.memorias && !consulta.includes('#') ? api('GET', `/api/memorias?limite=10&estado=todas&q=${q(consulta)}${proyecto && !enTodos ? `&notas=${q(proyecto)}` : ''}`) : { memorias: [] },
   ]);
   if (mia !== busqueda) return;
   const terminos = plano(consulta).split(/\s+/).filter(t => t && t[0] !== '#');
   $('resultados').replaceChildren(...(r.length ? r.map(x => el('button', { className: 'fila resultado', title: x.ruta, onclick: () => abrir(x.ruta) },
     ...resaltado(sinMd(nombreDe(x.ruta)), terminos), x.carpeta ? el('small', {}, x.carpeta) : null, x.linea ? el('small', {}, ...resaltado(x.linea, terminos)) : null))
     : [el('p', { className: 'nada' }, m.memorias.length ? 'Sin resultados en las notas' : 'Sin resultados')]),
-  ...(m.memorias.length ? [el('h2', {}, `Memorias${m.hayMas ? ' (10 más recientes)' : ''}`), ...m.memorias.map(x => el('button', { className: 'fila resultado', onclick: () => { if (enTodos) ponerProyecto(''); mostrarMemorias(consulta); } },
-    ...resaltado(resumen(x.texto, 140), terminos), el('small', {}, `${x.creado.slice(0, 10)} · ${x.proyecto}`)))] : []));
+  ...(m.memorias.length ? [el('h2', {}, `Memorias${m.hayMas ? ' (10 de ellas)' : ''}`), ...m.memorias.map(x => el('button', { className: 'fila resultado', onclick: () => { if (enTodos) ponerProyecto(''); mostrarMemorias(consulta); } },
+    ...resaltado(resumen(x.texto, 140), terminos), el('small', {}, `${x.creado.slice(0, 10)}${x.estado ? ` · ${x.estado}` : ''} · ${x.proyecto}`)))] : []));
 });
 let esperaBusqueda;
 $('buscar').addEventListener('input', () => { clearTimeout(esperaBusqueda); esperaBusqueda = setTimeout(buscar, 120); });

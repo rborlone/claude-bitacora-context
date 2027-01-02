@@ -138,6 +138,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; backg
 #grafo-leyenda:empty { display: none; }
 #grafo-leyenda button, #grafo-leyenda span { font-size: 13px; padding: 2px 8px; }
 #grafo-leyenda i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+#grafo-leyenda .circulo, #grafo-leyenda .cuadro, #grafo-leyenda .rombo { background: var(--suave); } #grafo-leyenda .cuadro { border-radius: 0; } #grafo-leyenda .rombo { border-radius: 0; width: 8px; height: 8px; transform: rotate(45deg); }
 .con-grafo #zona { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; }
 .con-grafo #zona > :not(#grafo), .con-grafo #panel, .con-grafo #ver-panel, .con-grafo #modos, .con-grafo #mover, .con-grafo #borrar, .con-grafo #ver-historial, .con-grafo #estado { display: none; }
 .con-grafo #cabeza { visibility: hidden; }
@@ -158,6 +159,8 @@ body.con-grafo { grid-template-columns: 270px minmax(0, 1fr); } body.con-grafo.s
 .memoria header { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--suave); }
 .memoria header strong { color: var(--texto); font-weight: 650; }
 .memoria header span { overflow-wrap: anywhere; }
+.memoria.fijada { border-left: 3px solid var(--acento); padding-left: 13px; margin-left: auto; } .memoria.archivada p { color: var(--suave); }
+.memoria header .estado { color: var(--acento); font-weight: 600; } .memoria.archivada header .estado { color: var(--suave); }
 .memoria p { margin: 6px 0 8px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .memoria footer { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: 13px; color: var(--suave); }
 .memoria footer { justify-content: flex-end; } .memoria footer span { flex: 1 1 160px; overflow-wrap: anywhere; } .memoria footer span:empty { display: none; }
